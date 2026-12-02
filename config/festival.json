@@ -1,52 +1,41 @@
 {
   "_vejledning": [
-    "Ret felterne herunder til jeres egen festival. Filen læses, hver gang spillet startes (Pages-version) eller automatisk ved ændringer (Node-version).",
-    "festivalName, date, place, tagline og headliner afsløres FØRST, når hele holdet står samlet foran scenen.",
-    "lineup afsløres bogstav for bogstav undervejs. Hovednavnet (headliner) skal ikke stå i lineup.",
-    "music: stier til mp3/wav-filer i mappen media/ (eller fulde https-links). Sæt et felt til null for at slå det fra.",
-    "  background = loop under hele spillet, finale = loop når bandet går på scenen. Volume er 0-1.",
-    "  finaleVideo = video, der vises på scenen i stedet for bandet: et YouTube-link eller en fil (mp4/webm). Står den til null, bruges media/finale-video.mp4 (eller .webm/.mov/.m4v), hvis filen findes – ellers bandet og finale-musikken.",
-    "band: navne og farver på bandmedlemmerne på scenen til sidst. image = sti til et PNG-billede (gerne med gennemsigtig baggrund), der vises i stedet for de tegnede figurer.",
-    "adminKey: hemmelig nøgle til admin/dev-rollen. Åbn spillet med ?admin=NØGLE for at kunne springe spørgsmål over og gå direkte til scenen. Tom (\"\") = slået fra. OBS: I GitHub Pages-versionen kan filen læses af alle – brug en nøgle, I ikke bruger andre steder. Node-versionen kan i stedet bruge miljøvariablen ADMIN_KEY.",
-    "gift: julegaven, der skal pakkes op med en kode, før spillet starter. code er ens for alle (store/små bogstaver og mellemrum er ligegyldige). Tom code (\"\") = gaven åbnes med et tryk. Fjern hele gift-blokken for at springe gaven over. Skifter I koden, skal gaven pakkes op igen.",
-    "stay: feriebyen ved campingpladsen. Skiltet spørger question; svarer man nej, åbner stien til feriebyen og sommerhuset. image = billede af overnatningsstedet (fx media/sommerhus.jpg eller et https-link), link = valgfrit link til mere info.",
-    "PLADSHOLDERE: festivalnavn, dato, sted, bands og hovednavn herunder er opdigtede og skal skiftes ud."
+    "Alt indhold i spillet styres fra denne fil, som indlæses, når spillet starter (Pages: ved hver indlæsning af siden. Node: ved start og automatisk ved ændringer).",
+    "festival: navn, undertitel (tagline), dato, sted og slutbesked. Navn, undertitel, dato og sted afsløres FØRST i finalen.",
+    "artists.headliners: liste med ét eller flere hemmelige hovednavne – afsløres i finalen, hvert på sin linje.",
+    "artists.lineup: liste med de øvrige kunstnere – afsløres bogstav for bogstav undervejs. Skriv ikke hovednavnene her.",
+    "game.stampsRequired: antal stempler fra standene, før Scenevagten lukker op (1-6).",
+    "music: stier til mp3/wav i media/ (eller https-links); null slår fra. background = loop under spillet, finale = loop når bandet spiller, finaleVideo = video i stedet for bandet (YouTube-link eller fil; ellers bruges media/finale-video.mp4 hvis den findes). Volume er 0-1.",
+    "band: medlemmer (role: guitar/bas/vokal/trommer/keys, name, color) eller image = billede af bandet.",
+    "stay: feriebyen ved campingpladsen (spørgsmål, svar, tekst, image og link til sommerhuset).",
+    "gift: julegaven før spillet (code ens for alle; tom = åbnes med et tryk; fjern blokken for at springe gaven over).",
+    "adminKey: hemmelig nøgle til admin/dev-rollen (?admin=NØGLE). OBS: I Pages-versionen kan filen læses af alle.",
+    "PLADSHOLDERE: festivalnavn, dato, sted, kunstnere og hovednavn er opdigtede og skal skiftes ud."
   ],
-  "festivalName": "SOLSKINSFESTIVALEN",
-  "tagline": "Tre dage med musik, mad og venner",
-  "date": "19.–21. juni",
-  "place": "Engen bag skoven",
-  "lineup": [
-    "De Glade Trommer",
-    "Kaptajn Kazoo",
-    "Månekatten",
-    "Svedbåndet",
-    "Lille Lørdag",
-    "Bølgebryderne"
-  ],
-  "headliner": "STJERNESKUD",
-  "headlinerTeaser": "Aftenens hemmelige hovednavn er...",
-  "finaleMessage": "Tak fordi I hjalp hinanden hele vejen frem. Rock on! 🤘",
-  "stampsRequired": 3,
-  "gift": {
-    "code": "JUL2026",
-    "intro": "Du har fået en julegave! 🎁",
-    "hint": "Indtast koden for at pakke den op",
-    "title": "Glædelig jul! 🎄",
-    "message": "Tillykke med julegaven! Men den rigtige gave ligger ikke i æsken. Den skal du finde via spillet – sammen med dine medspillere. Løs opgaverne på festivalen, hjælp hinanden, og find vej helt op til den store scene. Dér venter gaven.",
-    "button": "Start spillet"
+  "festival": {
+    "name": "SOLSKINSFESTIVALEN",
+    "tagline": "Tre dage med musik, mad og venner",
+    "date": "19.–21. juni",
+    "place": "Engen bag skoven",
+    "headlinerTeaser": "Aftenens hemmelige hovednavn er...",
+    "finaleMessage": "Tak fordi I hjalp hinanden hele vejen frem. Rock on! 🤘"
   },
-  "stay": {
-    "question": "Kan du lide at sove i telt?",
-    "yes": "Fedt! Så er du det rette sted – find en god plads til dit telt her på campingpladsen. 🏕️",
-    "no": "Helt i orden – vi har noget andet til dig. Stien til feriebyen er nu åben. Følg den mod vest! 🏡",
-    "title": "Sommerhuset",
-    "text": "Et hyggeligt sommerhus med rigtige senge, varmt bad og kaffe på kanden. Her kan du overnatte under festivalen.",
-    "image": null,
-    "link": null,
-    "button": "Overnat her"
+  "artists": {
+    "headliners": [
+      "STJERNESKUD"
+    ],
+    "lineup": [
+      "De Glade Trommer",
+      "Kaptajn Kazoo",
+      "Månekatten",
+      "Svedbåndet",
+      "Lille Lørdag",
+      "Bølgebryderne"
+    ]
   },
-  "adminKey": "admin-85c1c8ad55",
+  "game": {
+    "stampsRequired": 3
+  },
   "music": {
     "background": "media/demo-baggrund.mp3",
     "backgroundVolume": 0.35,
@@ -62,5 +51,24 @@
       { "role": "bas", "name": "", "color": "#7b2ff7" }
     ],
     "image": null
-  }
+  },
+  "stay": {
+    "question": "Kan du lide at sove i telt?",
+    "yes": "Fedt! Så er du det rette sted – find en god plads til dit telt her på campingpladsen. 🏕️",
+    "no": "Helt i orden – vi har noget andet til dig. Stien til feriebyen er nu åben. Følg den mod vest! 🏡",
+    "title": "Sommerhuset",
+    "text": "Et hyggeligt sommerhus med rigtige senge, varmt bad og kaffe på kanden. Her kan du overnatte under festivalen.",
+    "image": null,
+    "link": null,
+    "button": "Overnat her"
+  },
+  "gift": {
+    "code": "JUL2026",
+    "intro": "Du har fået en julegave! 🎁",
+    "hint": "Indtast koden for at pakke den op",
+    "title": "Glædelig jul! 🎄",
+    "message": "Tillykke med julegaven! Men den rigtige gave ligger ikke i æsken. Den skal du finde via spillet – sammen med dine medspillere. Løs opgaverne på festivalen, hjælp hinanden, og find vej helt op til den store scene. Dér venter gaven.",
+    "button": "Start spillet"
+  },
+  "adminKey": "admin-85c1c8ad55"
 }

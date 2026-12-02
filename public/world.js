@@ -142,3 +142,37 @@ export function inRect(r, x, y) {
 
 export const AVATARS = ['🧑‍🎤', '🦄', '🐻', '🤠', '👽', '🐸', '🧙', '🦊', '🐼', '🤖', '🐯', '🧚'];
 export const COLORS = ['#e63946', '#f4a261', '#e9c46a', '#2a9d8f', '#457b9d', '#8338ec', '#ff006e', '#06d6a0'];
+
+// ====================================================================
+// Festivalfilen (config/festival.json) læses ens af server, Pages og artifact.
+// Ny struktur: { festival: {...}, artists: { headliners: [...], lineup: [...] }, game: {...}, ... }
+// Den gamle flade struktur (festivalName, lineup, headliner …) virker stadig.
+// ====================================================================
+export function normalizeFestival(raw) {
+  const f = raw && typeof raw === 'object' ? raw : {};
+  const fe = (f.festival && typeof f.festival === 'object') ? f.festival : {};
+  const ar = (f.artists && typeof f.artists === 'object') ? f.artists : {};
+  const list = (v) => (Array.isArray(v) ? v : v ? [v] : [])
+    .map((x) => (x && typeof x === 'object' ? x.name : x))
+    .map((x) => String(x ?? '').trim()).filter(Boolean);
+  const headliners = list(ar.headliners ?? f.headliners ?? f.headliner);
+  const str = (...v) => { for (const x of v) if (x !== undefined && x !== null) return String(x); return ''; };
+  return {
+    ...f,
+    festivalName: str(fe.name, f.festivalName).trim(),
+    tagline: str(fe.tagline, f.tagline),
+    date: str(fe.date, f.date),
+    place: str(fe.place, f.place),
+    lineup: list(ar.lineup ?? f.lineup),
+    headliners,
+    headliner: headliners.join(' · '),
+    headlinerTeaser: (() => {
+      const t = str(fe.headlinerTeaser, f.headlinerTeaser).trim();
+      const plural = headliners.length > 1;
+      if (!t || /^Aftenens hemmelige hovednavne? er/i.test(t)) return plural ? 'Aftenens hemmelige hovednavne er...' : 'Aftenens hemmelige hovednavn er...';
+      return t;
+    })(),
+    finaleMessage: str(fe.finaleMessage, f.finaleMessage),
+    stampsRequired: Number(f.game?.stampsRequired ?? f.stampsRequired ?? 3) || 3,
+  };
+}

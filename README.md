@@ -120,19 +120,24 @@ Alt indhold styres fra eksterne filer. Koden skal ikke ændres.
 | `media/` | Jeres musik (mp3/wav/ogg/m4a) og evt. et bandbillede (png/jpg/webp/svg). |
 | `public/world.js` | Kortet (ASCII), posternes navne/emojis, startsteder, figurer og farver. |
 
-**Sådan skifter I festivalen ud** (`config/festival.json`):
+**Sådan skifter I festivalen ud** (`config/festival.json`). Filen indlæses, når spillet starter, og har et
+afsnit pr. emne:
 
 ```json
 {
-  "festivalName": "JERES FESTIVAL",
-  "tagline": "En kort undertitel",
-  "date": "1.–3. juli",
-  "place": "Stedet",
-  "lineup": ["Band 1", "Band 2", "Band 3"],
-  "headliner": "DET HEMMELIGE HOVEDNAVN",
-  "headlinerTeaser": "Aftenens hemmelige hovednavn er...",
-  "finaleMessage": "Tak for i dag!",
-  "stampsRequired": 3,
+  "festival": {
+    "name": "JERES FESTIVAL",
+    "tagline": "En kort undertitel",
+    "date": "1.–3. juli",
+    "place": "Stedet",
+    "headlinerTeaser": "Aftenens hemmelige hovednavne er...",
+    "finaleMessage": "Tak for i dag!"
+  },
+  "artists": {
+    "headliners": ["HOVEDNAVN 1", "HOVEDNAVN 2"],
+    "lineup": ["Kunstner 1", "Kunstner 2", "Kunstner 3"]
+  },
+  "game": { "stampsRequired": 3 },
   "music": {
     "background": "media/jeres-baggrund.mp3",
     "backgroundVolume": 0.35,
@@ -148,12 +153,19 @@ Alt indhold styres fra eksterne filer. Koden skal ikke ændres.
       { "role": "bas", "name": "Navn", "color": "#7b2ff7" }
     ],
     "image": null
-  }
+  },
+  "stay": { "…": "se Feriebyen" },
+  "gift": { "…": "se Julegaven" },
+  "adminKey": "hemmelig-nøgle"
 }
 ```
 
-- **Hemmeligt indtil finalen:** `festivalName`, `date`, `place`, `tagline` og `headliner` vises først, når hele holdet
-  står foran scenen. `lineup` afsløres bogstav for bogstav undervejs. Skriv ikke hovednavnet i `lineup`.
+- `artists.headliners` er en liste med ét eller flere hemmelige hovednavne. De afsløres i finalen, hvert på sin
+  linje. Plakaten viser undervejs kun, hvor mange der er ("2 HEMMELIGE HOVEDNAVNE").
+- `artists.lineup` er listen med de øvrige kunstnere, som afsløres bogstav for bogstav.
+- Den ældre, flade struktur (`festivalName`, `headliner`, `lineup` osv. øverst i filen) virker stadig.
+- **Hemmeligt indtil finalen:** navn, undertitel, dato, sted og hovednavne vises først, når hele holdet står foran
+  scenen. Skriv ikke hovednavnene i `lineup`.
 - **Musik:** Læg jeres filer i `media/`, og skriv stien i `music`. `background` looper under hele spillet og tones ud,
   når lyset dæmpes i finalen. `finale` looper, når bandet går på scenen. Et fuldt `https://`-link virker også.
   Sæt et felt til `null` for at slå det fra.

@@ -431,3 +431,6 @@ label input { margin-top: 6px; font-weight: 400; }
 #game.screen.active { background: #10131c; }
 .toggle-row { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 0 0 12px; cursor: pointer; }
 .toggle-row input { width: 20px; height: 20px; accent-color: var(--accent); }
+
+.pov-head span { display: block; }
+.pov-head span + span { margin-top: 0.12em; }

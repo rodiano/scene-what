@@ -4,7 +4,7 @@
 // Spillet kan også spilles alene, hvis room ikke er tilgængeligt.
 // ====================================================================
 const ENGINE = (() => {
-  const FEST = FESTIVAL_DATA;
+  const FEST = normalizeFestival(FESTIVAL_DATA); // ny eller gammel struktur i festival.json
   const QS = QUESTIONS_DATA;
   const MAX_PLAYERS = 6;
   const STAMPS_REQUIRED = Math.min(6, FEST.stampsRequired || 3);
@@ -151,6 +151,8 @@ const ENGINE = (() => {
       date: full ? FEST.date : null,
       place: full ? FEST.place : null,
       headliner: full ? FEST.headliner : null,
+      headliners: full ? FEST.headliners : null,
+      headlinerCount: FEST.headliners.length,
       revealed: shown, total: order.length, progress: { solved, required, ratio },
     };
   }

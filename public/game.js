@@ -606,7 +606,7 @@ function posterHtml(p, big = false) {
     return `<div class="poster locked">
       <div class="lock-title">🔒 ? ? ?</div>
       <div class="lock-sub">Festivalens navn, dato og sted afsløres først, når hele holdet står samlet foran scenen.</div>
-      <div class="headliner-box">🔒 HEMMELIGT HOVEDNAVN</div>
+      <div class="headliner-box">🔒 ${(p.headlinerCount || 1) > 1 ? `${p.headlinerCount} HEMMELIGE HOVEDNAVNE` : 'HEMMELIGT HOVEDNAVN'}</div>
       <div class="lineup-label">Kunstnerne – afsløres bogstav for bogstav</div>
       ${lineup}
       ${big ? '' : `<div class="poster-progress"><div class="bar"><div style="width:${pct}%"></div></div>
@@ -619,7 +619,7 @@ function posterHtml(p, big = false) {
     <div class="pname" style="font-size:${size}px">${esc(p.name)}</div>
     <div class="tagline">${esc(p.tagline || '')}</div>
     <div class="meta"><span>📅 ${esc(p.date || '')}</span><span>📍 ${esc(p.place || '')}</span></div>
-    <div class="headliner-box revealed">⭐ ${esc(p.headliner || '')} ⭐</div>
+    <div class="headliner-box revealed">${(p.headliners || [p.headliner]).filter(Boolean).map((h) => `<div>⭐ ${esc(h)} ⭐</div>`).join('')}</div>
     ${lineup}
   </div>`;
 }
@@ -1944,7 +1944,8 @@ function bandOn() {
 
 // Navn og hovednavn gøres så store som muligt uden at knække ord på skærmen
 function fitPovText(scale = $('pov').classList.contains('band-on') ? 0.55 : 1) {
-  for (const [id, max] of [['povName', 0.075 * scale], ['povHead', 0.095 * scale]]) {
+  const heads = Math.max(1, $('povHead').children.length);
+  for (const [id, max] of [['povName', 0.075 * scale], ['povHead', (0.095 * scale) / (heads > 1 ? heads * 0.72 : 1)]]) {
     const el = $(id);
     el.classList.add('measuring'); // mål uden bogstavernes startanimation
     let size = Math.max(16, Math.min(innerWidth, innerHeight) * max);
@@ -2055,7 +2056,7 @@ function startFinale(d) {
   $('povMeta').innerHTML = [P.date && `📅 <b>${esc(P.date)}</b>`, P.place && `📍 <b>${esc(P.place)}</b>`].filter(Boolean).join(' &nbsp;·&nbsp; ')
     + (P.tagline ? `<div style="font-weight:500;opacity:.85;font-size:.85em;margin-top:.3em">${esc(P.tagline)}</div>` : '');
   $('povTeaser').textContent = d.teaser || 'Aftenens hemmelige hovednavn er…';
-  $('povHead').textContent = P.headliner || '';
+  $('povHead').innerHTML = (P.headliners || [P.headliner]).filter(Boolean).map((h) => `<span>${esc(h)}</span>`).join('');
   $('povLineup').innerHTML = (P.lineup || []).map((ch) => `<span>${esc(Array.isArray(ch) ? ch.join('') : ch)}</span>`).join('');
   buildCrowd();
   buildBand();

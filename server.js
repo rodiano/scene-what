@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { POSTS, ROUTES, STAGE, AVATARS, COLORS, inRect } from './public/world.js';
+import { POSTS, ROUTES, STAGE, AVATARS, COLORS, inRect, normalizeFestival } from './public/world.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -23,11 +23,11 @@ const MEDIA_DIR = path.resolve(__dirname, process.env.MEDIA_DIR || 'media');
 let FESTIVAL, QUESTIONS, STAMPS_REQUIRED;
 
 function loadConfig() {
-  const fest = JSON.parse(fs.readFileSync(FESTIVAL_FILE, 'utf8'));
+  const fest = normalizeFestival(JSON.parse(fs.readFileSync(FESTIVAL_FILE, 'utf8')));
   const qraw = JSON.parse(fs.readFileSync(QUESTIONS_FILE, 'utf8'));
   const qs = qraw.questions || qraw;
-  for (const key of ['festivalName', 'headliner']) if (!fest[key]) throw new Error(`"${key}" mangler i ${FESTIVAL_FILE}`);
-  if (!Array.isArray(fest.lineup)) throw new Error(`"lineup" skal være en liste i ${FESTIVAL_FILE}`);
+  if (!fest.festivalName) throw new Error(`festival.name mangler i ${FESTIVAL_FILE}`);
+  if (!fest.headliners.length) throw new Error(`artists.headliners skal have mindst ét hovednavn i ${FESTIVAL_FILE}`);
   for (const id of Object.keys(POSTS)) {
     if (!Array.isArray(qs[id]) || qs[id].length === 0) throw new Error(`Mangler spørgsmål til posten "${id}" i ${QUESTIONS_FILE}`);
   }
@@ -202,6 +202,8 @@ function posterView(s) {
     date: full ? FESTIVAL.date : null,
     place: full ? FESTIVAL.place : null,
     headliner: full ? FESTIVAL.headliner : null,
+    headliners: full ? FESTIVAL.headliners : null,
+    headlinerCount: FESTIVAL.headliners.length,
     revealed: shown,
     total: order.length,
     progress: prog,

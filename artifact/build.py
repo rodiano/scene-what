@@ -128,7 +128,9 @@ if len(sys.argv) >= 3 and sys.argv[1] == '--pages':
     FESTIVAL_DATA = f;
     QUESTIONS_DATA = q.questions || q;
     for (const id of Object.keys(POSTS)) if (!Array.isArray(QUESTIONS_DATA[id]) || !QUESTIONS_DATA[id].length) throw new Error(`Der mangler spørgsmål til posten "${{id}}"`);
-    if (!FESTIVAL_DATA.festivalName || !Array.isArray(FESTIVAL_DATA.lineup)) throw new Error('festival.json mangler festivalName eller lineup');
+    const nf = normalizeFestival(FESTIVAL_DATA);
+    if (!nf.festivalName) throw new Error('festival.json mangler festival.name');
+    if (!nf.headliners.length) throw new Error('festival.json mangler artists.headliners (mindst ét hovednavn)');
   }} catch (e) {{
     document.getElementById('lobbyError').textContent = 'Kunne ikke indlæse festivalen: ' + e.message;
     console.error(e);
