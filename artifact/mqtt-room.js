@@ -21,6 +21,9 @@ const MQTT_ROOM = (() => {
       const cid = 'sw-' + Math.random().toString(36).slice(2, 12);
       const topicBase = BASE + name + '/p/';
       const myTopic = topicBase + cid;
+      const blobBase = BASE + name + '/b/';           // større data (profilbilleder): sendes kun ved ændring
+      const myBlobs = {}; const blobHandlers = new Set();
+      const gotBlobs = new Map(); // "afsender/nøgle" -> værdi (gives videre til lyttere, der kommer senere)
       let mine = {};
       const others = new Map();        // cid -> { p: presence, seen: ms }
       const handlers = new Set();
@@ -57,9 +60,19 @@ const MQTT_ROOM = (() => {
       client.on('connect', () => {
         everConnected = true; lastError = '';
         client.subscribe(topicBase + '+', { qos: 0 }, (err) => { if (err) lastError = 'subscribe'; });
+        client.subscribe(blobBase + '+/+', { qos: 0 });
+        for (const [k, v] of Object.entries(myBlobs)) { try { client.publish(blobBase + cid + '/' + k, JSON.stringify(v), { retain: true, qos: 0 }); } catch {} }
         publish(); fire(); done();
       });
       client.on('message', (topic, buf) => {
+        if (topic.startsWith(blobBase)) {
+          const [from, key] = topic.slice(blobBase.length).split('/');
+          if (from === cid || !key) return;
+          const txt = buf.toString();
+          if (!txt) return;
+          try { const v = JSON.parse(txt); gotBlobs.set(from + '/' + key, [key, v]); for (const h of blobHandlers) h(key, v); } catch {}
+          return;
+        }
         const id = topic.slice(topicBase.length);
         if (id === cid) return;
         const txt = buf.toString();
@@ -94,10 +107,16 @@ const MQTT_ROOM = (() => {
         peers: snap,
         onPeers(h) { handlers.add(h); fire(); return () => handlers.delete(h); },
         connected: () => client.connected,
+        setBlob(key, value) {
+          myBlobs[key] = value;
+          if (client.connected) { try { client.publish(blobBase + cid + '/' + key, JSON.stringify(value), { retain: true, qos: 0 }); } catch {} }
+        },
+        onBlob(h) { blobHandlers.add(h); for (const [k, v] of gotBlobs.values()) { try { h(k, v); } catch {} } return () => blobHandlers.delete(h); },
         status: () => ({ state: client.connected ? 'connected' : 'connecting', error: client.connected ? '' : lastError || (everConnected ? 'afbrudt' : '') }),
         async leave() {
           left = true; clearInterval(iv); handlers.clear();
           try { client.publish(myTopic, '', { retain: true, qos: 0 }); } catch {}
+          for (const k of Object.keys(myBlobs)) { try { client.publish(blobBase + cid + '/' + k, '', { retain: true, qos: 0 }); } catch {} }
           try { client.end(false); } catch {}
         },
       };
@@ -130,6 +149,9 @@ const MULTI_ROOM = (() => {
     ]);
     const handlers = new Set();
     let mine = {};
+    const myBlobs = {}; const blobHandlers = new Set(); const seenBlobs = [];
+    const relayBlob = (k, v) => { seenBlobs.push([k, v]); if (seenBlobs.length > 60) seenBlobs.shift(); for (const h of blobHandlers) { try { h(k, v); } catch (e) { console.error(e); } } };
+    for (const [, r] of rooms) r.onBlob?.(relayBlob);
     const merged = () => {
       const best = new Map(); // spiller-id -> presence med nyeste _t
       for (const [, r] of rooms) for (const pe of r.peers()) {
@@ -148,7 +170,12 @@ const MULTI_ROOM = (() => {
     const hook = ([, r]) => r.onPeers(fire);
     rooms.forEach(hook);
     // en vej, der først lykkes senere, kobles også på
-    joins.forEach((j, i) => j.then((r) => { if (r && !hookedLater.has(i)) { hookedLater.add(i); r.onPeers(fire); r.presence(mine).catch(() => {}); } }));
+    joins.forEach((j, i) => j.then((r) => {
+      if (r && !hookedLater.has(i)) {
+        hookedLater.add(i); r.onPeers(fire); r.presence(mine).catch(() => {});
+        r.onBlob?.(relayBlob); for (const [k, v] of Object.entries(myBlobs)) r.setBlob?.(k, v);
+      }
+    }));
     const hookedLater = new Set(rooms.map(([l]) => transports.findIndex(([tl]) => tl === l)));
     return {
       name,
@@ -161,6 +188,8 @@ const MULTI_ROOM = (() => {
       peers: merged,
       onPeers(h) { handlers.add(h); fire(); return () => handlers.delete(h); },
       connected: () => rooms.some(([, r]) => r.connected()),
+      setBlob(key, value) { myBlobs[key] = value; for (const [, r] of rooms) r.setBlob?.(key, value); },
+      onBlob(h) { blobHandlers.add(h); for (const [k, v] of seenBlobs) { try { h(k, v); } catch {} } return () => blobHandlers.delete(h); },
       status() {
         const parts = transports.map(([label]) => {
           const r = rooms.find(([l]) => l === label)?.[1];

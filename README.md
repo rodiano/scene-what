@@ -40,6 +40,28 @@ Indstilles i `config/festival.json` under `gift`:
 - I Node-versionen sendes koden aldrig til browseren. I Pages-versionen står den i `config/festival.json`, som
   alle kan hente.
 
+## Selfie-avatar og 3D-look
+
+**Billede af sig selv:** På "Lav din festivalgænger" kan man trykke **📸 Tag et billede**. På mobil åbner det
+frontkameraet, på computer kan man vælge et billede eller trykke **💻 Brug webkamera**. Billedet beskæres
+til et kvadrat (ansigtet sidder typisk i den øverste del), gøres lille (ca. 3 KB) og bruges som hoved på figuren,
+på holdlisten og i pilene mod medspillere. Det huskes på enheden til næste gang, og man kan fjerne det igen.
+
+- Billedet deles kun med holdet i det aktuelle spil. Node-serveren gemmer det kun i hukommelsen, så længe
+  spillet findes.
+- I GitHub Pages-versionen sendes billedet via de samme veje som resten af spillet (MQTT-relay og P2P). Den
+  offentlige MQTT-server er åben for alle, der kender spillets kode – brug evt. en egen server (se nedenfor).
+- Artifact-versionen viser kun ens eget billede. Medspillere ser emojien.
+
+**3D-look (2,5D):** Spillet er stadig et 2D-spil (det kører hurtigt på alle mobiler), men tegnet, så det ligner 3D:
+- **3D-kamera:** Banen vippes bagover med perspektiv, så det fjerne bliver mindre. Tryk på skærmen regnes om
+  gennem perspektivet. Kan slås fra i hold-vinduet (👥 → "3D-kamera"), fx hvis en ældre telefon bliver langsom.
+- Træer, boder, hegn, biler, telte, stande, scene og huse har højde, lys fra øverste venstre hjørne og slagskygger,
+  og man går *bag* dem.
+- Spillerne er små 3D-figurer med krop, ben, der går, og et kugleformet hoved (selfie eller emoji) med lys og
+  skygge. Ens egen figur har en lysende ring om fødderne.
+- Over hele billedet ligger sollys, dis mod "horisonten" og en let vignet.
+
 ## Feriebyen (sidespor ved campingpladsen)
 
 Ved stien på campingpladsen står et skilt 🏕️, der spørger: *"Kan du lide at sove i telt?"*

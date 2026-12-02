@@ -33,6 +33,11 @@ const PEER_ROOM = (() => {
       const HEARTBEAT_MS = 2000, TIMEOUT_MS = 7000;
       let peer = null, isHub = false, toHub = null, left = false, resolved = false;
       let lastError = '';
+      const myBlobs = {};                 // mine blobs (sendes igen ved ny forbindelse)
+      const hubBlobs = new Map();         // kun hos hubben: "peer|key" -> værdi
+      const blobHandlers = new Set();
+      const gotBlobs = [];
+      const emitBlob = (k, v) => { gotBlobs.push([k, v]); if (gotBlobs.length > 60) gotBlobs.shift(); for (const h of blobHandlers) { try { h(k, v); } catch (e) { console.error(e); } } };
 
       let fireQueued = false;
       const snap = () => [
@@ -82,6 +87,12 @@ const PEER_ROOM = (() => {
         peers: snap,
         onPeers(h) { handlers.add(h); fire(); return () => handlers.delete(h); },
         connected: () => !!peer && (isHub || !!toHub?.open),
+        setBlob(key, value) {
+          myBlobs[key] = value;
+          if (isHub && peer) { hubBlobs.set(peer.id + '|' + key, { k: key, v: value }); for (const c of hubConns.values()) if (c.open) { try { c.send({ t: 'b', k: key, v: value }); } catch {} } }
+          else if (toHub?.open) { try { toHub.send({ t: 'b', k: key, v: value }); } catch {} }
+        },
+        onBlob(h) { blobHandlers.add(h); for (const [k, v] of gotBlobs) { try { h(k, v); } catch {} } return () => blobHandlers.delete(h); },
         status: () => ({
           state: peer && (isHub || toHub?.open) ? 'connected' : 'connecting',
           role: isHub ? 'hub' : 'klient',
@@ -98,10 +109,17 @@ const PEER_ROOM = (() => {
         c.on('open', () => {
           hubConns.set(c.peer, c); lastSeen.set(c.peer, Date.now());
           try { c.send({ t: 'all', list: [[peer.id, mine], ...others] }); } catch {}
+          for (const [k, v] of Object.entries(myBlobs)) hubBlobs.set(peer.id + '|' + k, { k, v });
+          for (const [id, b] of hubBlobs) if (!id.startsWith(c.peer + '|')) { try { c.send({ t: 'b', k: b.k, v: b.v }); } catch {} }
         });
         c.on('data', (d) => {
           lastSeen.set(c.peer, Date.now());
           if (d && d.t === 'p' && d.p && typeof d.p === 'object') { others.set(c.peer, d.p); hubBroadcast(); fire(); }
+          if (d && d.t === 'b' && typeof d.k === 'string' && d.v) {
+            hubBlobs.set(c.peer + '|' + d.k, { k: d.k, v: d.v });
+            emitBlob(d.k, d.v);
+            for (const [id, o] of hubConns) if (id !== c.peer && o.open) { try { o.send({ t: 'b', k: d.k, v: d.v }); } catch {} }
+          }
         });
         const gone = () => { hubConns.delete(c.peer); lastSeen.delete(c.peer); try { c.close(); } catch {} if (others.delete(c.peer)) { hubBroadcast(); fire(); } };
         c._gone = gone;
@@ -115,6 +133,7 @@ const PEER_ROOM = (() => {
         let opened = false;
         p.on('open', () => {
           opened = true; peer = p; isHub = true; toHub = null; others = new Map();
+          for (const [k, v] of Object.entries(myBlobs)) hubBlobs.set(p.id + '|' + k, { k, v });
           p.on('connection', onConn);
           fire(); done();
         });
@@ -146,10 +165,12 @@ const PEER_ROOM = (() => {
           c.on('open', () => {
             clearTimeout(t); toHub = c; hubLastSeen = Date.now(); c._fail = fail; lastError = '';
             try { c.send({ t: 'p', p: mine }); } catch {}
+            for (const [k, v] of Object.entries(myBlobs)) { try { c.send({ t: 'b', k, v }); } catch {} }
             done();
           });
           c.on('data', (d) => {
             hubLastSeen = Date.now();
+            if (d && d.t === 'b' && typeof d.k === 'string' && d.v) { emitBlob(d.k, d.v); return; }
             if (d && d.t === 'all' && Array.isArray(d.list)) {
               others = new Map(d.list.filter((e) => Array.isArray(e) && e[0] !== p.id && e[1] && typeof e[1] === 'object'));
               fire();

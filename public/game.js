@@ -98,6 +98,30 @@ const G = {
 const mySolved = () => new Set(G.players.get(G.pid)?.solved || []);
 
 // ====================================================================
+// Profilbilleder (selfie-avatar)
+// ====================================================================
+G.photos = new Map(); // spiller-id -> { src, img }
+function setPhoto(pid, data) {
+  if (!data || typeof data !== 'string' || !data.startsWith('data:image/')) { G.photos.delete(pid); return; }
+  if (G.photos.get(pid)?.src === data) return;
+  const img = new Image();
+  img.onload = () => { G.photos.set(pid, { src: data, img }); if (!$('teamModal').classList.contains('hidden')) renderTeam(); };
+  img.src = data;
+}
+const photoOf = (pid) => G.photos.get(pid)?.img || null;
+// Gør et billede/kamerabillede til en lille kvadratisk JPEG (ca. 3-8 KB); ansigtet sidder typisk i øverste del
+function toAvatarData(source, sw, sh, mirror = false) {
+  const side = Math.min(sw, sh), size = 112;
+  const sx = (sw - side) / 2, sy = Math.max(0, (sh - side) * 0.3);
+  const cv = document.createElement('canvas'); cv.width = cv.height = size;
+  const c = cv.getContext('2d');
+  if (mirror) { c.translate(size, 0); c.scale(-1, 1); }
+  c.drawImage(source, sx, sy, side, side, 0, 0, size, size);
+  for (const q of [0.78, 0.62, 0.48, 0.35]) { const d = cv.toDataURL('image/jpeg', q); if (d.length <= 14000) return d; }
+  return null;
+}
+
+// ====================================================================
 // Lobby
 // ====================================================================
 const params = new URLSearchParams(location.search);
@@ -172,7 +196,49 @@ async function gotoCharacter(code) {
   let avatar = AVATARS.find((a) => !takenAv.has(a)) || AVATARS[0];
   let color = COLORS[info.players % COLORS.length];
 
+  let photo = null;
+  try { photo = localStorage.getItem('festival:photo') || null; } catch {}
+  const setMyPhoto = (d) => {
+    photo = d;
+    try { if (d) localStorage.setItem('festival:photo', d); else localStorage.removeItem('festival:photo'); } catch {}
+    render();
+  };
+  $('photoInput').value = '';
+  $('photoInput').onchange = async () => {
+    const f = $('photoInput').files?.[0];
+    if (!f) return;
+    try {
+      const url = URL.createObjectURL(f);
+      const img = new Image();
+      await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
+      const d = toAvatarData(img, img.naturalWidth, img.naturalHeight);
+      URL.revokeObjectURL(url);
+      if (d) setMyPhoto(d); else $('charError').textContent = 'Billedet kunne ikke bruges – prøv et andet';
+    } catch { $('charError').textContent = 'Billedet kunne ikke læses – prøv et andet (JPEG eller PNG)'; }
+  };
+  $('photoRemove').onclick = () => setMyPhoto(null);
+  // Computer med webkamera: tag billedet direkte (på mobil åbner "Tag et billede" selv kameraet)
+  let stream = null;
+  const stopCam = () => { stream?.getTracks().forEach((tr) => tr.stop()); stream = null; $('webcamBox').hidden = true; };
+  const touch = (() => { try { return matchMedia('(pointer: coarse)').matches; } catch { return false; } })();
+  $('webcamBtn').hidden = touch || !navigator.mediaDevices?.getUserMedia;
+  $('webcamBtn').onclick = async () => {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+      $('webcamVideo').srcObject = stream; $('webcamBox').hidden = false;
+    } catch { $('charError').textContent = 'Kameraet kunne ikke startes – tillad kamera i browseren, eller vælg et billede i stedet'; }
+  };
+  $('webcamSnap').onclick = () => {
+    const v = $('webcamVideo');
+    if (v.videoWidth) { const d = toAvatarData(v, v.videoWidth, v.videoHeight, true); if (d) setMyPhoto(d); }
+    stopCam();
+  };
+  $('webcamCancel').onclick = stopCam;
+
   const render = () => {
+    $('photoRemove').hidden = !photo;
+    $('preview').classList.toggle('photo', !!photo);
+    $('preview').style.backgroundImage = photo ? `url("${photo}")` : '';
     $('avatarGrid').innerHTML = AVATARS.map((a) => `<button type="button" class="${a === avatar ? 'sel' : ''} ${takenAv.has(a) ? 'taken' : ''}" data-a="${a}">${a}</button>`).join('');
     $('colorGrid').innerHTML = COLORS.map((c) => `<button type="button" class="${c === color ? 'sel' : ''}" data-c="${c}" style="background:${c}"></button>`).join('');
     $('preview').textContent = avatar;
@@ -192,7 +258,8 @@ async function gotoCharacter(code) {
       localStorage.setItem('festival:name', name);
     } catch {}
     try {
-      const r = await api(`/api/s/${code}/join`, { name, avatar, color });
+      stopCam();
+      const r = await api(`/api/s/${code}/join`, { name, avatar, color, photo });
       saveCreds(code, { pid: r.pid, token: r.token });
       startGame(code, { pid: r.pid, token: r.token });
     } catch (e) { $('charError').textContent = e.message; }
@@ -208,6 +275,7 @@ function startGame(code, creds) {
   $('teamCode').textContent = code;
   loadExplored();
   showScreen('game');
+  applyTilt();
   resize();
   connect();
   requestAnimationFrame(loop);
@@ -226,6 +294,7 @@ function connect() {
     setPlayers(d.players, true);
     G.poster = d.poster;
     G.chat = d.chat;
+    for (const [pid, data] of Object.entries(d.photos || {})) setPhoto(pid, data);
     G.helps = new Map(d.help.map((h) => [h.rid, h]));
     for (const h of d.help) if (h.pid === G.pid) G.myHelpRid[h.post] = h.rid;
     renderChat(); renderHelps(); renderPoster(); updateHud();
@@ -240,6 +309,7 @@ function connect() {
     }
   });
   es.addEventListener('players', (e) => { setPlayers(JSON.parse(e.data).players, false); });
+  es.addEventListener('photo', (e) => { const d = JSON.parse(e.data); setPhoto(d.pid, d.data); });
   es.addEventListener('poster', (e) => { G.poster = JSON.parse(e.data); renderPoster(); updateHud(); });
   es.addEventListener('toast', (e) => { const d = JSON.parse(e.data); toast(esc(d.text)); });
   es.addEventListener('solved', (e) => {
@@ -487,6 +557,7 @@ function updateStageBanner() {
 $('codeChip').onclick = () => { renderTeam(); renderQr($('teamQr'), G.code); openModal('teamModal'); };
 $('teamShare').onclick = () => share(G.code);
 $('posterBtn').onclick = () => { renderPoster(); openModal('posterModal'); };
+$('tiltToggle').onchange = () => { try { localStorage.setItem(TILT_KEY, $('tiltToggle').checked ? '1' : '0'); } catch {} applyTilt(); };
 $('teamBtn').onclick = () => { renderTeam(); renderQr($('teamQr'), G.code); openModal('teamModal'); };
 $('helpBtn').onclick = () => { renderHelps(); openModal('helpModal'); };
 $('chatBtn').onclick = () => {
@@ -503,7 +574,7 @@ function renderTeam() {
     const stamps = p.solved.filter((k) => POSTS[k]?.kind === 'station').length;
     const status = p.atStage ? '🎤 Ved hovedscenen' : `📍 ${zoneAt(p.x, p.y)}`;
     return `<div class="member">
-      <div class="av" style="border-color:${esc(p.color)}">${esc(p.avatar)}</div>
+      <div class="av" style="border-color:${esc(p.color)}">${G.photos.get(p.id) ? `<img src="${esc(G.photos.get(p.id).src)}" alt="">` : esc(p.avatar)}</div>
       <div class="info"><b>${esc(p.name)}${p.id === G.pid ? ' (dig)' : ''}${p.admin ? ' 🛠️' : ''}</b>
         <small>${esc(status)} · 🎟️ ${Math.min(stamps, need)}/${need}</small></div>
       <div class="dot ${p.online ? 'on' : ''}" title="${p.online ? 'Online' : 'Offline'}"></div>
@@ -891,11 +962,30 @@ const endJoy = (e) => {
 canvas.addEventListener('pointerup', endJoy);
 canvas.addEventListener('pointercancel', endJoy);
 
+// ---- 3D-kamera: hele banen vippes bagover med perspektiv (CSS 3D, udføres af grafikkortet) ----
+const TILT_KEY = 'festival:tilt';
+function tiltOn() { try { return localStorage.getItem(TILT_KEY) !== '0'; } catch { return true; } }
+function applyTilt() { canvas.classList.toggle('tilt', tiltOn()); const cb = $('tiltToggle'); if (cb) cb.checked = tiltOn(); atmoCache = null; resize(); }
+// Fra skærmkoordinat til punkt på det (vippede) lærred: løs perspektiv-afbildningen for planet z = 0
+function clientToCanvas(cx, cy) {
+  if (!canvas.classList.contains('tilt')) return { x: cx, y: cy };
+  const cs = getComputedStyle(canvas);
+  let m;
+  try { m = new DOMMatrix(cs.transform); } catch { return { x: cx, y: cy }; }
+  const [ox, oy] = cs.transformOrigin.split(' ').map(parseFloat);
+  const a = cx - ox, b = cy - oy;
+  const A1 = m.m11 - a * m.m14, B1 = m.m21 - a * m.m24, C1 = a * m.m44 - m.m41;
+  const A2 = m.m12 - b * m.m14, B2 = m.m22 - b * m.m24, C2 = b * m.m44 - m.m42;
+  const det = A1 * B2 - A2 * B1;
+  if (Math.abs(det) < 1e-9) return { x: cx, y: cy };
+  return { x: ox + (C1 * B2 - C2 * B1) / det, y: oy + (A1 * C2 - A2 * C1) / det };
+}
 function screenToWorld(cx, cy) {
   return { x: (cx - view.w / 2) / view.scale / TILE + cam.x, y: (cy - view.h / 2) / view.scale / TILE + cam.y };
 }
 function handleTap(cx, cy) {
-  const w = screenToWorld(cx, cy);
+  const c = clientToCanvas(cx, cy);
+  const w = screenToWorld(c.x, c.y);
   const tx = Math.floor(w.x), ty = Math.floor(w.y);
   const post = interactivePostAt(tx, ty);
   if (!post) return;
@@ -1068,7 +1158,8 @@ const ctx = canvas.getContext('2d');
 const view = { w: 0, h: 0, dpr: 1, scale: 1 };
 const cam = { x: 0, y: 0 };
 function resize() {
-  view.dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // med 3D-kameraet forstørres den nederste del af banen, så der tegnes i lidt højere opløsning
+  view.dpr = Math.min((window.devicePixelRatio || 1) * (canvas.classList.contains('tilt') ? 1.3 : 1), 2.6);
   view.w = innerWidth; view.h = innerHeight;
   canvas.width = Math.round(view.w * view.dpr);
   canvas.height = Math.round(view.h * view.dpr);
@@ -1084,18 +1175,18 @@ function drawGround(c, x, y, px, py, t = performance.now()) {
   const s = TILE;
   if ((c === ',' || c === 'v') && villageHidden(x, y, t)) c = '.'; // stien til feriebyen er ikke bygget endnu
   else if (c === 'v') c = ',';
-  if (c === ',' || LEGEND[c] && POSTS[LEGEND[c]].kind === 'gate') { ctx.fillStyle = '#dcc394'; ctx.fillRect(px, py, s, s); if (hash(x, y) > 0.7) { ctx.fillStyle = '#cdb383'; ctx.fillRect(px + 8, py + 12, 4, 3); } return; }
-  if (c === '=') { ctx.fillStyle = '#55575e'; ctx.fillRect(px, py, s, s); if (x % 2 === 0) { ctx.fillStyle = '#e8e2c8'; ctx.fillRect(px + 4, py + 15, 20, 2); } return; }
-  if (c === ':') { ctx.fillStyle = (x + y) % 2 ? '#7a5c48' : '#836350'; ctx.fillRect(px, py, s, s); return; }
+  if (c === ',' || LEGEND[c] && POSTS[LEGEND[c]].kind === 'gate') { ctx.fillStyle = '#dcc394'; ctx.fillRect(px - 0.3, py - 0.3, s + 0.6, s + 0.6); if (hash(x, y) > 0.7) { ctx.fillStyle = '#cdb383'; ctx.fillRect(px + 8, py + 12, 4, 3); } return; }
+  if (c === '=') { ctx.fillStyle = '#55575e'; ctx.fillRect(px - 0.3, py - 0.3, s + 0.6, s + 0.6); if (x % 2 === 0) { ctx.fillStyle = '#e8e2c8'; ctx.fillRect(px + 4, py + 15, 20, 2); } return; }
+  if (c === ':') { ctx.fillStyle = (x + y) % 2 ? '#7a5c48' : '#836350'; ctx.fillRect(px - 0.3, py - 0.3, s + 0.6, s + 0.6); return; }
   if (c === '~') {
-    ctx.fillStyle = '#3d8fd1'; ctx.fillRect(px, py, s, s);
+    ctx.fillStyle = '#3d8fd1'; ctx.fillRect(px - 0.3, py - 0.3, s + 0.6, s + 0.6);
     ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 2; ctx.beginPath();
     const o = Math.sin(performance.now() / 600 + x + y) * 3;
     ctx.moveTo(px + 4, py + 12 + o); ctx.quadraticCurveTo(px + 12, py + 7 + o, px + 20, py + 12 + o); ctx.stroke();
     return;
   }
   ctx.fillStyle = GRASS[Math.floor(hash(x, y) * 3)];
-  ctx.fillRect(px, py, s, s);
+  ctx.fillRect(px - 0.3, py - 0.3, s + 0.6, s + 0.6);
   if (hash(y, x) > 0.82) { ctx.fillStyle = '#4c8f38'; ctx.fillRect(px + 6 + hash(x, x) * 16, py + 8 + hash(y, y) * 14, 3, 6); }
   if (hash(x + 99, y) > 0.96) { ctx.fillStyle = ['#fff', '#ffd23f', '#ff6fa3'][Math.floor(hash(x, y + 7) * 3)]; ctx.beginPath(); ctx.arc(px + 16, py + 16, 3, 0, 7); ctx.fill(); }
 }
@@ -1110,40 +1201,74 @@ function emoji(e, x, y, size) {
 function drawObject(c, x, y, px, py, t) {
   const s = TILE;
   switch (c) {
-    case '#': {
-      ctx.fillStyle = '#8b8f99';
+    case '#': { // hegn med stolper, der har højde, top og skygge
       const horiz = tileAt(x - 1, y) === '#' || tileAt(x + 1, y) === '#' || /[0-9]/.test(tileAt(x - 1, y) + tileAt(x + 1, y));
-      if (horiz) { ctx.fillRect(px, py + 12, s, 3); ctx.fillRect(px, py + 21, s, 3); ctx.fillStyle = '#5d616b'; ctx.fillRect(px + 2, py + 6, 4, 22); ctx.fillRect(px + 18, py + 6, 4, 22); }
-      else { ctx.fillRect(px + 12, py, 3, s); ctx.fillRect(px + 19, py, 3, s); ctx.fillStyle = '#5d616b'; ctx.fillRect(px + 9, py + 2, 16, 4); ctx.fillRect(px + 9, py + 18, 16, 4); }
+      const post = (cx, top, bottom) => {
+        ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.moveTo(cx + 2, bottom); ctx.lineTo(cx + 9, bottom + 3); ctx.lineTo(cx + 5, bottom + 4); ctx.lineTo(cx - 2, bottom + 1); ctx.fill();
+        ctx.fillStyle = '#4c505a'; ctx.fillRect(cx - 2, top, 5, bottom - top);
+        ctx.fillStyle = '#6f7480'; ctx.fillRect(cx - 2, top, 2, bottom - top);
+        ctx.fillStyle = '#9aa0ad'; ctx.fillRect(cx - 2.5, top - 2, 6, 3);
+      };
+      if (horiz) {
+        ctx.fillStyle = 'rgba(0,0,0,.15)'; ctx.fillRect(px, py + 27, s, 3);
+        post(px + 4, py + 2, py + 27); post(px + 20, py + 2, py + 27);
+        for (const ry of [py + 9, py + 18]) { ctx.fillStyle = '#7d828e'; ctx.fillRect(px, ry, s, 3); ctx.fillStyle = '#b4bac6'; ctx.fillRect(px, ry, s, 1); }
+      } else {
+        ctx.fillStyle = 'rgba(0,0,0,.15)'; ctx.fillRect(px + 20, py, 4, s);
+        ctx.fillStyle = '#7d828e'; ctx.fillRect(px + 12, py - 6, 3, s); ctx.fillRect(px + 18, py - 6, 3, s);
+        ctx.fillStyle = '#b4bac6'; ctx.fillRect(px + 12, py - 6, 1, s); ctx.fillRect(px + 18, py - 6, 1, s);
+        post(px + 16, py - 8, py + 14);
+      }
       break;
     }
-    case 'T': {
-      ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(px + 16, py + 27, 12, 5, 0, 0, 7); ctx.fill();
-      ctx.fillStyle = '#6b4a2b'; ctx.fillRect(px + 13, py + 16, 6, 12);
-      ctx.fillStyle = hash(x, y) > 0.5 ? '#2f7a33' : '#357f2c';
-      ctx.beginPath(); ctx.arc(px + 16, py + 12, 13, 0, 7); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,.1)'; ctx.beginPath(); ctx.arc(px + 12, py + 8, 5, 0, 7); ctx.fill();
+    case 'T': { // træ: stamme og en rund krone med lys og skygge, der rager op over rækken ovenfor
+      const v = hash(x, y), r0 = 12 + v * 3, cy = py + 4 - v * 5;
+      ctx.fillStyle = 'rgba(0,0,0,.24)'; ctx.beginPath(); ctx.ellipse(px + 21, py + 28, r0 + 2, 5.5, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = '#563820'; ctx.fillRect(px + 13, py + 12, 6, 17);
+      ctx.fillStyle = '#7d5634'; ctx.fillRect(px + 13, py + 12, 2.5, 17);
+      const g = ctx.createRadialGradient(px + 10, cy - 7, 2, px + 16, cy + 2, r0 + 6);
+      g.addColorStop(0, v > 0.5 ? '#7ccf5f' : '#86d46a'); g.addColorStop(0.45, v > 0.5 ? '#348a36' : '#3a8f31'); g.addColorStop(1, '#173f1b');
+      ctx.fillStyle = g;
+      for (const [dx, dy, k] of [[-6, 5, 0.72], [6, 5, 0.72], [0, -2, 0.88]]) { ctx.beginPath(); ctx.arc(px + 16 + dx, cy + dy, r0 * k, 0, 7); ctx.fill(); }
+      ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.beginPath(); ctx.arc(px + 11, cy - 5, 4, 0, 7); ctx.fill();
       break;
     }
-    case 'S': {
+    case 'S': { // scene: mørk flade med stålgitter; forkanten har en lodret side
       ctx.fillStyle = '#26232e'; ctx.fillRect(px, py, s, s);
       ctx.strokeStyle = '#4a4656'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + s, py + s); ctx.moveTo(px + s, py); ctx.lineTo(px, py + s); ctx.stroke();
+      if (tileAt(x, y + 1) !== 'S') {
+        const g = ctx.createLinearGradient(0, py + s - 10, 0, py + s + 4);
+        g.addColorStop(0, '#3b3846'); g.addColorStop(1, '#0d0c12');
+        ctx.fillStyle = g; ctx.fillRect(px, py + s - 10, s, 14);
+        ctx.fillStyle = '#6c6880'; ctx.fillRect(px, py + s - 10, s, 1.5);
+      }
       break;
     }
-    case 'B': {
+    case 'B': { // bod/telt: stribet tag med lys fra venstre, en lodret forside og skygge på jorden
       const stripe = x % 2 === 0;
-      ctx.fillStyle = stripe ? '#e94f4f' : '#fff4e0'; ctx.fillRect(px, py, s, s);
-      if (tileAt(x, y - 1) !== 'B') { ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(px, py, s, 5); }
-      if (tileAt(x, y + 1) !== 'B') { ctx.fillStyle = '#b3373a'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(px + 4 + i * 8, py + s - 2, 4, 0, Math.PI); ctx.fill(); } }
+      const top = tileAt(x, y - 1) !== 'B', bottom = tileAt(x, y + 1) !== 'B', left = tileAt(x - 1, y) !== 'B', right = tileAt(x + 1, y) !== 'B';
+      ctx.fillStyle = stripe ? '#e94f4f' : '#fff4e0'; ctx.fillRect(px, py - (top ? 6 : 0), s, s + (top ? 6 : 0));
+      if (top) { ctx.fillStyle = 'rgba(255,255,255,.28)'; ctx.fillRect(px, py - 6, s, 5); }
+      if (left) { ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(px, py - (top ? 6 : 0), 4, s); }
+      if (right) { ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(px + s - 5, py - (top ? 6 : 0), 5, s + (top ? 6 : 0)); ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(px + s, py + 2, 6, s); }
+      if (bottom) {
+        ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.fillRect(px + 3, py + s, s + (right ? 4 : 0), 7);
+        ctx.fillStyle = stripe ? '#c43a3d' : '#e6d8bf'; ctx.fillRect(px, py + s - 9, s, 9);
+        ctx.fillStyle = '#9e2a2e'; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.arc(px + 4 + i * 8, py + s, 4, 0, Math.PI); ctx.fill(); }
+      }
       break;
     }
-    case 'K': {
+    case 'K': { // bil med skygge, skinnende tag og ruder
       const col = ['#d63b3b', '#3b78d6', '#f2c232', '#eee', '#333'][Math.floor(hash(x, y) * 5)];
+      ctx.fillStyle = 'rgba(0,0,0,.25)'; roundRect(px + 7, py + 6, 24, 27, 7); ctx.fill();
       ctx.fillStyle = col; roundRect(px + 4, py + 2, 24, 28, 6); ctx.fill();
+      const g = ctx.createLinearGradient(px + 4, 0, px + 28, 0); g.addColorStop(0, 'rgba(255,255,255,.35)'); g.addColorStop(0.5, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,.25)');
+      ctx.fillStyle = g; roundRect(px + 4, py + 2, 24, 28, 6); ctx.fill();
       ctx.fillStyle = '#9fd3ff'; ctx.fillRect(px + 8, py + 6, 16, 6); ctx.fillRect(px + 8, py + 21, 16, 5);
+      ctx.fillStyle = 'rgba(255,255,255,.6)'; ctx.fillRect(px + 9, py + 7, 5, 2);
       break;
     }
-    case 'R': emoji('🚲', px + 16, py + 17, 24); break;
+    case 'R': ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(px + 19, py + 27, 12, 3.5, 0, 0, 7); ctx.fill(); emoji('🚲', px + 16, py + 15, 24); break;
     case 'v': if (!villageRevealedAt(x, t)) drawObject('T', x, y, px, py, t); break; // hæk, indtil lågen åbner
     case 'h': case 'O': { // huse i feriebyen – tegnes én gang pr. hus fra øverste venstre felt
       if (tileAt(x - 1, y) === c || tileAt(x, y - 1) === c) break;
@@ -1171,8 +1296,12 @@ function drawObject(c, x, y, px, py, t) {
     }
     case 'X': {
       const col = ['#ff9f1c', '#2ec4b6', '#e71d36', '#7b2ff7'][Math.floor(hash(x, y) * 4)];
-      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(px + 2, py + 28); ctx.lineTo(px + 16, py + 4); ctx.lineTo(px + 30, py + 28); ctx.fill();
-      ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.moveTo(px + 12, py + 28); ctx.lineTo(px + 16, py + 16); ctx.lineTo(px + 20, py + 28); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,.24)'; ctx.beginPath(); ctx.moveTo(px + 16, py + 2); ctx.lineTo(px + 38, py + 30); ctx.lineTo(px + 22, py + 30); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(px + 2, py + 28); ctx.lineTo(px + 16, py + 1); ctx.lineTo(px + 16, py + 28); ctx.fill();
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(px + 16, py + 1); ctx.lineTo(px + 30, py + 28); ctx.lineTo(px + 16, py + 28); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.moveTo(px + 16, py + 1); ctx.lineTo(px + 30, py + 28); ctx.lineTo(px + 16, py + 28); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,.22)'; ctx.beginPath(); ctx.moveTo(px + 16, py + 1); ctx.lineTo(px + 9, py + 14); ctx.lineTo(px + 16, py + 14); ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.beginPath(); ctx.moveTo(px + 12, py + 28); ctx.lineTo(px + 16, py + 15); ctx.lineTo(px + 20, py + 28); ctx.fill();
       break;
     }
   }
@@ -1184,8 +1313,10 @@ function drawPost(postId, c, x, y, px, py, t) {
   const post = POSTS[postId];
   const solved = mySolved().has(postId);
   if (post.kind === 'station') {
-    ctx.fillStyle = '#8a5a35'; roundRect(px + 1, py + 4, 30, 24, 5); ctx.fill();
-    ctx.fillStyle = '#a8703f'; ctx.fillRect(px + 1, py + 4, 30, 6);
+    ctx.fillStyle = 'rgba(0,0,0,.22)'; roundRect(px + 5, py + 9, 30, 24, 5); ctx.fill();
+    ctx.fillStyle = '#6e4428'; roundRect(px + 1, py + 6, 30, 24, 5); ctx.fill();
+    ctx.fillStyle = '#8a5a35'; roundRect(px + 1, py + 2, 30, 20, 5); ctx.fill();
+    ctx.fillStyle = '#b37a46'; ctx.fillRect(px + 1, py + 2, 30, 6);
     emoji(post.emoji, px + 16, py + 18, 20);
     if (solved) emoji('✅', px + 26, py + 6, 12);
     else { const b = Math.sin(t / 300) * 2; drawBubble(px + 16, py - 6 + b, '❓'); }
@@ -1220,6 +1351,8 @@ function drawHouse(px, py, pw, ph, special, tx, ty, t) {
   const wallTop = py + ph * 0.42;
   ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(px + 6, py + ph - 3, pw - 4, 6);
   ctx.fillStyle = walls; ctx.fillRect(px + 3, wallTop, pw - 6, py + ph - wallTop - 2);
+  ctx.fillStyle = 'rgba(0,0,0,.12)'; ctx.fillRect(px + pw - 11, wallTop, 8, py + ph - wallTop - 2);
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(px + pw - 3, wallTop + 6, 7, py + ph - wallTop - 4);
   ctx.fillStyle = roof; ctx.beginPath(); ctx.moveTo(px - 2, wallTop + 3); ctx.lineTo(px + pw / 2, py + 1); ctx.lineTo(px + pw + 2, wallTop + 3); ctx.closePath(); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.15)'; ctx.beginPath(); ctx.moveTo(px + pw / 2, py + 1); ctx.lineTo(px + pw + 2, wallTop + 3); ctx.lineTo(px + pw / 2, wallTop + 3); ctx.closePath(); ctx.fill();
   const n = Math.max(1, Math.round(pw / TILE));
@@ -1251,27 +1384,99 @@ function roundRect(x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
+// Farvehjælpere til lys og skygge
+function shade(hex, amt) { // amt > 0 lysere, < 0 mørkere
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  const f = (c) => Math.max(0, Math.min(255, Math.round(amt >= 0 ? c + (255 - c) * amt : c * (1 + amt))));
+  return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+// Hovedet som en kugle: selfie eller emoji, med blankt højlys og mørkere kant
+function drawHead(p, cx, cy, r, flip = false) {
+  const img = photoOf(p.id);
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
+  if (img) {
+    ctx.fillStyle = '#ddd'; ctx.fill(); ctx.clip();
+    ctx.drawImage(img, cx - r, cy - r, r * 2, r * 2);
+  } else {
+    const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.4, 1, cx, cy, r);
+    g.addColorStop(0, shade(p.color, 0.55)); g.addColorStop(1, shade(p.color, 0.1));
+    ctx.fillStyle = g; ctx.fill(); ctx.clip();
+    if (flip) { ctx.translate(cx, 0); ctx.scale(-1, 1); ctx.translate(-cx, 0); }
+    emoji(p.avatar, cx, cy + r * 0.08, r * 1.45);
+  }
+  const hl = ctx.createRadialGradient(cx - r * 0.38, cy - r * 0.45, 0, cx - r * 0.38, cy - r * 0.45, r * 0.85);
+  hl.addColorStop(0, 'rgba(255,255,255,0.55)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hl; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  const sh = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.25, r * 0.55, cx, cy, r * 1.05);
+  sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.38)');
+  ctx.fillStyle = sh; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+}
+// Spilleren som en lille 3D-figur: skygge, ben, kapsel-krop med lys og et kugle-hoved
+function playerBob(p, t) { return p.moving ? Math.abs(Math.sin(t / 110)) * 3 : Math.sin(t / 650 + p.rx) * 0.7; }
 function drawPlayer(p, t, isMe) {
   const px = p.rx * TILE, py = p.ry * TILE;
-  const bob = p.moving ? Math.abs(Math.sin(t / 110)) * 4 : 0;
+  const bob = playerBob(p, t);
+  const step = p.moving ? Math.sin(t / 110) : 0;
+  const lean = p.moving ? (p.dir === 'left' ? -0.09 : p.dir === 'right' ? 0.09 : 0) : 0;
   ctx.globalAlpha = p.online || isMe ? 1 : 0.45;
-  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(px, py + 11, 11, 5, 0, 0, 7); ctx.fill();
-  ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(px, py + 2 - bob, 14, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = isMe ? 3 : 2; ctx.stroke();
+  // skygge (falder mod højre/ned, lyset kommer fra øverst til venstre)
+  ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(px + 5, py + 13, 12 - bob * 0.6, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+  if (isMe) { // lysende ring om fødderne
+    ctx.strokeStyle = p.color; ctx.globalAlpha *= 0.6 + 0.3 * Math.sin(t / 300); ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.ellipse(px, py + 12, 15, 6, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
   ctx.save();
-  if (p.dir === 'left') { ctx.translate(px, 0); ctx.scale(-1, 1); ctx.translate(-px, 0); }
-  emoji(p.avatar, px, py + 2 - bob, 20);
+  ctx.translate(px, py + 12); ctx.rotate(lean);
+  // ben
+  ctx.fillStyle = shade(p.color, -0.55);
+  roundRect(-6 + step * 1.5, -7, 5, 8 - Math.max(0, step) * 2, 2.5); ctx.fill();
+  roundRect(1 - step * 1.5, -7, 5, 8 - Math.max(0, -step) * 2, 2.5); ctx.fill();
+  ctx.translate(0, -bob);
+  // krop: kapsel med lys fra venstre
+  const g = ctx.createLinearGradient(-9, 0, 9, 0);
+  g.addColorStop(0, shade(p.color, 0.35)); g.addColorStop(0.45, p.color); g.addColorStop(1, shade(p.color, -0.35));
+  ctx.fillStyle = g; roundRect(-9, -21, 18, 17, 8); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,.25)'; roundRect(-6, -19, 4, 9, 2); ctx.fill();
   ctx.restore();
-  // navneskilt
+  drawHead(p, px + Math.sin(lean) * 22, py - 21 - bob, 12, p.dir === 'left');
+  ctx.globalAlpha = 1;
+}
+function drawPlayerTag(p, t, isMe) {
+  const px = p.rx * TILE, py = p.ry * TILE, bob = playerBob(p, t);
+  ctx.globalAlpha = p.online || isMe ? 1 : 0.45;
   ctx.font = 'bold 11px system-ui, sans-serif';
   const label = p.admin ? `🛠️ ${p.name}` : p.name;
   const w = ctx.measureText(label).width + 10;
-  ctx.fillStyle = isMe ? 'rgba(255,79,139,.92)' : 'rgba(27,16,55,.8)';
-  roundRect(px - w / 2, py - 30 - bob, w, 15, 7); ctx.fill();
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, px, py - 22.5 - bob);
+  const ty = py - 50 - bob;
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; roundRect(px - w / 2 + 1.5, ty + 2, w, 15, 7); ctx.fill();
+  ctx.fillStyle = isMe ? 'rgba(255,79,139,.95)' : 'rgba(27,16,55,.85)';
+  roundRect(px - w / 2, ty, w, 15, 7); ctx.fill();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, px, ty + 7.5);
   const h = [...G.helps.values()].find((x) => x.pid === p.id && !x.done);
-  if (h && !isMe) emoji('🆘', px + w / 2 + 8, py - 23 - bob, 14);
+  if (h && !isMe) emoji('🆘', px + w / 2 + 8, ty + 7, 14);
   ctx.globalAlpha = 1;
+}
+
+// Lys og dybde over hele billedet: varmt sollys fra øverst til venstre, dis mod "horisonten" og en vignet
+let atmoCache = null;
+function drawAtmosphere(w, h) {
+  if (!atmoCache || atmoCache.w !== w || atmoCache.h !== h) {
+    const sun = ctx.createRadialGradient(w * 0.15, -h * 0.1, 10, w * 0.15, -h * 0.1, Math.max(w, h) * 1.1);
+    sun.addColorStop(0, 'rgba(255,236,190,0.22)'); sun.addColorStop(0.5, 'rgba(255,236,190,0.06)'); sun.addColorStop(1, 'rgba(255,236,190,0)');
+    const haze = ctx.createLinearGradient(0, 0, 0, h);
+    haze.addColorStop(0, 'rgba(190,215,255,0.16)'); haze.addColorStop(0.3, 'rgba(190,215,255,0)'); haze.addColorStop(1, 'rgba(10,8,30,0.12)');
+    const vig = ctx.createRadialGradient(w / 2, h * 0.55, Math.min(w, h) * 0.35, w / 2, h * 0.55, Math.max(w, h) * 0.8);
+    vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(8,6,24,0.45)');
+    atmoCache = { w, h, sun, haze, vig };
+  }
+  for (const g of [atmoCache.sun, atmoCache.haze, atmoCache.vig]) { ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); }
 }
 
 // Bløde lydbølger fra scenen, når musikken spiller – viser, hvor lyden kommer fra
@@ -1391,50 +1596,62 @@ function render(t, dt) {
   }
   if (!stageOpen) drawStageCover(t); // presenningen ses altid – som et mysterium
   drawSoundWaves(t);
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!hiddenStage(x, y)) drawObject(MAP[y][x], x, y, x * TILE, y * TILE, t);
+  // 2,5D: objekter og spillere tegnes række for række oppefra og ned,
+  // så man går BAG træer, boder og huse (de har højde og rager op over rækken ovenfor)
+  const ps = [...G.players.values()].sort((a, b) => a.ry - b.ry);
+  const feet = (p) => p.ry + 0.35;
+  let pi = 0;
+  while (pi < ps.length && feet(ps[pi]) < y0) drawPlayer(ps[pi++], t, ps[pi - 1].id === G.pid);
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) if (!hiddenStage(x, y)) drawObject(MAP[y][x], x, y, x * TILE, y * TILE, t);
+    while (pi < ps.length && feet(ps[pi]) < y + 1) { const p = ps[pi++]; drawPlayer(p, t, p.id === G.pid); }
+  }
+  while (pi < ps.length) { const p = ps[pi++]; drawPlayer(p, t, p.id === G.pid); }
   if (G.finale) drawConcert(t);
 
-  // skilte
+  // navneskilte og skilte øverst, så de altid kan læses
+  for (const p of ps) drawPlayerTag(p, t, p.id === G.pid);
   for (const l of LABELS) {
     if (l.village && !villageOpen()) continue;
     ctx.font = 'bold 13px system-ui, sans-serif';
     const tw = ctx.measureText(l.text).width + 14;
-    ctx.fillStyle = 'rgba(255,250,240,.9)'; roundRect(l.x * TILE - tw / 2, l.y * TILE - 10, tw, 20, 8); ctx.fill();
+    ctx.fillStyle = 'rgba(0,0,0,.25)'; roundRect(l.x * TILE - tw / 2 + 2, l.y * TILE - 7, tw, 20, 8); ctx.fill();
+    ctx.fillStyle = 'rgba(255,250,240,.95)'; roundRect(l.x * TILE - tw / 2, l.y * TILE - 10, tw, 20, 8); ctx.fill();
     ctx.fillStyle = '#23183f'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(l.text, l.x * TILE, l.y * TILE + 1);
   }
-
-  // spillere (sorteret efter y så de overlapper pænt)
-  const ps = [...G.players.values()].sort((a, b) => a.ry - b.ry);
-  for (const p of ps) drawPlayer(p, t, p.id === G.pid);
   drawParticles(dt);
 
-  // tåge
+  // tåge – samlet i én figur pr. slags, så der ikke opstår streger mellem fliserne
+  const fogDark = new Path2D(), fogDim = new Path2D();
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     if (hiddenStage(x, y) || (G.finale && inRect(STAGE, x + 0.5, y + 0.5))) continue;
-    if (!G.explored[y * W + x]) { ctx.fillStyle = '#10131c'; ctx.fillRect(x * TILE - 0.5, y * TILE - 0.5, TILE + 1, TILE + 1); }
-    else if (G.me && Math.hypot(x + 0.5 - G.me.x, y + 0.5 - G.me.y) > 6) { ctx.fillStyle = 'rgba(16,19,28,.28)'; ctx.fillRect(x * TILE, y * TILE, TILE, TILE); }
+    if (!G.explored[y * W + x]) fogDark.rect(x * TILE - 0.5, y * TILE - 0.5, TILE + 1, TILE + 1);
+    else if (G.me && Math.hypot(x + 0.5 - G.me.x, y + 0.5 - G.me.y) > 6) fogDim.rect(x * TILE, y * TILE, TILE, TILE);
   }
+  ctx.fillStyle = 'rgba(16,19,28,.28)'; ctx.fill(fogDim);
+  ctx.fillStyle = '#10131c'; ctx.fill(fogDark);
   // vis medspillere selv i tågen, så man kan finde hinanden
   for (const p of ps) {
     if (p.id === G.pid) continue;
     const tx = Math.floor(p.rx), ty = Math.floor(p.ry);
     if (tx >= 0 && ty >= 0 && tx < W && ty < H && !G.explored[ty * W + tx]) {
-      ctx.globalAlpha = 0.7; emoji(p.avatar, p.rx * TILE, p.ry * TILE, 18); ctx.globalAlpha = 1;
+      ctx.globalAlpha = 0.75; drawHead(p, p.rx * TILE, p.ry * TILE - 4, 10); ctx.globalAlpha = 1;
     }
   }
 
   // pile mod medspillere uden for skærmen
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawAtmosphere(w, h);
   for (const p of ps) {
     if (p.id === G.pid || !p.online) continue;
     const sx = (p.rx - cam.x) * TILE * scale + w / 2, sy = (p.ry - cam.y) * TILE * scale + h / 2;
     if (sx > 0 && sx < w && sy > 0 && sy < h) continue;
     const ang = Math.atan2(sy - h / 2, sx - w / 2);
     const m = 28;
-    const ex = Math.max(m, Math.min(w - m, w / 2 + Math.cos(ang) * w)), ey = Math.max(m + 70, Math.min(h - m - 40, h / 2 + Math.sin(ang) * h));
+    const ex = Math.max(m, Math.min(w - m, w / 2 + Math.cos(ang) * w)), ey = Math.max(m + 70, Math.min(h * (canvas.classList.contains('tilt') ? 0.8 : 1) - m - 40, h / 2 + Math.sin(ang) * h));
     ctx.fillStyle = p.color; ctx.globalAlpha = 0.85;
     ctx.beginPath(); ctx.arc(ex, ey, 15, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
-    emoji(p.avatar, ex, ey, 16);
+    drawHead(p, ex, ey, 11);
     ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang); ctx.fillStyle = p.color;
     ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(14, -6); ctx.lineTo(14, 6); ctx.fill(); ctx.restore();
   }

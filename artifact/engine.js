@@ -20,6 +20,9 @@ const ENGINE = (() => {
   };
 
   let roomApi = null;          // lobby-room (eller null)
+  const photos = new Map();    // spiller-id -> profilbillede (data-URL)
+  const validPhoto = (d) => (typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d) && d.length <= 20000 ? d : null);
+  const sharePhoto = () => { if (me && room?.setBlob) room.setBlob('photo', { pid: me.pid, d: me.photo || null }); };
   const roomP = (async () => {
     try { roomApi = window.claude?.use ? await window.claude.use('room') : null; } catch { roomApi = null; }
     // Uden for claude.ai (fx GitHub Pages): brug peer-to-peer via PeerJS, hvis det er med i bygget
@@ -50,6 +53,15 @@ const ENGINE = (() => {
       room = await roomApi.join('fest-' + c.toLowerCase());
       roomCode = c;
       unsub = room.onPeers(() => onChange());
+      // profilbilleder deles som "blobs" (én gang), ikke i den løbende tilstand
+      room.onBlob?.((key, v) => {
+        if (key !== 'photo' || !v || typeof v !== 'object') return;
+        const pid = String(v.pid || ''), d = validPhoto(v.d);
+        if (!pid || pid === me?.pid || photos.get(pid) === d) return;
+        if (d) photos.set(pid, d); else photos.delete(pid);
+        dispatch('photo', { pid, data: d });
+      });
+      if (me?.photo) room.setBlob?.('photo', { pid: me.pid, d: me.photo });
       // giv andre et øjeblik til at svare
       await new Promise((r) => setTimeout(r, 900));
     } catch { room = null; roomCode = null; }
@@ -284,7 +296,12 @@ const ENGINE = (() => {
 
     if (action === 'join') {
       const stored = ls.get('fa:' + c);
-      if (stored && stored.pid === body.pid && stored.token === body.token) { me = stored; push(); return { pid: me.pid, token: me.token, rejoined: true }; }
+      if (stored && stored.pid === body.pid && stored.token === body.token) {
+        me = stored;
+        if (body.photo !== undefined) me.photo = validPhoto(body.photo);
+        push(); sharePhoto();
+        return { pid: me.pid, token: me.token, rejoined: true };
+      }
       const name = String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 16);
       if (!name) err('Skriv dit navn');
       const others = peersPresence();
@@ -296,8 +313,9 @@ const ENGINE = (() => {
         pid: rid8(), token: rid8(), name, avatar: AVATARS.includes(body.avatar) ? body.avatar : AVATARS[0], color: COLORS.includes(body.color) ? body.color : COLORS[0],
         route: route.id, x: route.spawn[0] + (min % 2 ? off : -off) * 0.5, y: route.spawn[1], dir: 'down', moving: false,
         solved: [], assigned: {}, helps: [], sugg: [], chat: [], finale: false,
+        photo: validPhoto(body.photo),
       };
-      push();
+      push(); sharePhoto();
       return { pid: me.pid, token: me.token };
     }
 
@@ -415,7 +433,9 @@ const ENGINE = (() => {
           players: s.players.map(({ _pr, ...p }) => p), poster: s.poster, chat: s.chat,
           help: [...s.helps.values()].filter((h) => !h.done),
           finale: me.finale ? { poster: s.poster, teaser: FEST.headlinerTeaser, message: FEST.finaleMessage, players: [] } : null,
+          photos: Object.fromEntries([...photos, ...(me.photo ? [[me.pid, me.photo]] : [])]),
         });
+        sharePhoto();
         if (!room) this._emit('toast', { text: 'Solo-tilstand: kunne ikke forbinde til medspillere – du kan stadig spille alene' });
       }, 0);
       // hold online-status frisk

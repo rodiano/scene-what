@@ -71,6 +71,18 @@
       <div id="avatarGrid" class="grid avatars"></div>
       <div class="label">Vælg farve</div>
       <div id="colorGrid" class="grid colors"></div>
+      <div class="label">…eller brug et billede af dig selv</div>
+      <div class="photo-row">
+        <label class="btn" for="photoInput">📸 Tag et billede</label>
+        <button id="webcamBtn" type="button" class="btn" hidden>💻 Brug webkamera</button>
+        <button id="photoRemove" type="button" class="btn small" hidden>✕ Fjern billede</button>
+        <input id="photoInput" type="file" accept="image/*" capture="user" hidden />
+      </div>
+      <div id="webcamBox" class="webcam" hidden>
+        <video id="webcamVideo" playsinline muted autoplay></video>
+        <div class="row"><button id="webcamSnap" type="button" class="btn primary">📸 Tag billedet</button><button id="webcamCancel" type="button" class="btn">Annuller</button></div>
+      </div>
+      <p class="muted small-note">Billedet gøres lille og deles kun med dit hold i dette spil.</p>
       <div class="preview"><span id="preview" class="avatar-preview">🧑‍🎤</span></div>
       <p id="charInfo" class="muted"></p>
       <button id="joinBtn" class="btn primary big">🎟️ Gå til festivalen</button>
@@ -136,6 +148,7 @@
       <button class="close" data-close="teamModal">✕</button>
       <h3>👥 Dit hold</h3>
       <p id="preloadText" class="muted" hidden></p>
+      <label class="toggle-row"><input type="checkbox" id="tiltToggle" checked /> 🎥 3D-kamera (vippet perspektiv)</label>
       <div id="teamList"></div>
       <div class="share-box">
         <div id="teamQr" class="qr" hidden></div>

@@ -353,7 +353,7 @@ function readBody(req) {
     let data = '';
     req.on('data', (c) => {
       data += c;
-      if (data.length > 20_000) {
+      if (data.length > 40_000) { // plads til et lille profilbillede
         reject(new Error('for stor'));
         req.destroy();
       }
@@ -416,6 +416,8 @@ function serveMedia(req, res, rel) {
 }
 
 const postIdOf = (body) => String(body.post || '');
+// Profilbilleder: lille JPEG/PNG/WebP som data-URL (ca. 3-8 KB). Alt andet afvises.
+const validPhoto = (d) => (typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d) && d.length <= 20000 ? d : null);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -484,6 +486,7 @@ const server = http.createServer(async (req, res) => {
         poster: posterView(s),
         chat: s.chat.slice(-50),
         help: [...s.help.values()].filter((h) => !h.done),
+        photos: Object.fromEntries([...s.players.values()].filter((x) => x.photo).map((x) => [x.id, x.photo])),
         finale: s.finale
           ? { poster: posterView(s), teaser: FESTIVAL.headlinerTeaser, message: FESTIVAL.finaleMessage, players: [] }
           : null,
@@ -508,11 +511,13 @@ const server = http.createServer(async (req, res) => {
       const name = String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 16);
       const avatar = AVATARS.includes(body.avatar) ? body.avatar : AVATARS[0];
       const color = COLORS.includes(body.color) ? body.color : COLORS[0];
+      const photo = validPhoto(body.photo);
       const existing = s.players.get(String(body.pid || ''));
       if (existing && existing.token === body.token) {
         if (name) existing.name = name;
         existing.avatar = avatar;
         existing.color = color;
+        if (body.photo !== undefined && existing.photo !== photo) { existing.photo = photo; broadcast(s, 'photo', { pid: existing.id, data: photo }); }
         existing.lastSeen = now();
         s.dirty = true;
         return json(res, 200, { pid: existing.id, token: existing.token, rejoined: true });
@@ -541,8 +546,10 @@ const server = http.createServer(async (req, res) => {
         assigned: {},
         conns: 0,
         lastSeen: now(),
+        photo,
       };
       s.players.set(p.id, p);
+      if (photo) broadcast(s, 'photo', { pid: p.id, data: photo });
       s.lastActive = now();
       s.dirty = true;
       broadcast(s, 'toast', { text: `${avatar} ${name} er ankommet til ${route.name}` });
