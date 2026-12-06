@@ -102,7 +102,10 @@ Feriebyen er et sidespor og påvirker ikke opgaverne eller finalen. Indstilles i
 3. **Ruten:** Hvert startsted har 2 bomme med temaspørgsmål, fx Billetkontrollen,
    Tasketjekket, Pantstationen og Vandposten.
 4. **Festivalpladsen:** Her ligger 6 stande: madbod, merch, bar, teltscene, info/førstehjælp og
-   toiletkø. Man skal have `STAMPS_REQUIRED` stempler (standard 3).
+   toiletkø. Spiller man alene, skal man have `STAMPS_REQUIRED` stempler (standard 3).
+   **Er I flere i spillet**, åbner Scenevagten først, når holdet tilsammen har klaret alle 6 stande
+   (det er nok, at én på holdet klarer hver stand). Topbjælken og kortet viser holdets stempler,
+   og Scenevagten fortæller, hvilke stande der mangler.
 5. **Scenevagten:** Spørgsmålet her lukker op til hovedscenen, som indtil da er skjult under en presenning.
 6. **Finale:** Når alle online spillere står foran scenen, skifter skærmen til en scene set fra publikum.
    Lyset dæmpes, følgespots leder over scenetæppet, der tælles ned fra 3, og tæppet falder.
@@ -289,7 +292,7 @@ andre steder. Artifact-versionen har ingen adresselinje og derfor ingen admin-ro
 |---|---|---|
 | `PORT` | 3000 | HTTP-port |
 | `MAX_PLAYERS` | 6 | Maks spillere pr. session |
-| `STAMPS_REQUIRED` | 3 | Stempler der kræves før Scenevagten (maks 6) |
+| `STAMPS_REQUIRED` | 3 | Stempler der kræves før Scenevagten, når man spiller alene (maks 6). På hold kræves alle 6 stande |
 | `SKIP_AFTER_WRONG` | 5 | Forkerte svar før "lad mig komme videre" (0 = aldrig) |
 | `SESSION_TTL_HOURS` | 12 | Hvor længe en inaktiv session gemmes |
 | `MAX_SESSIONS` | 500 | Maks samtidige sessioner |

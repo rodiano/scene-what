@@ -158,8 +158,23 @@ function perPlayerRequired() {
   return 2 + STAMPS_REQUIRED + 1; // to bomme på ruten + stempler + Scenevagten
 }
 
+// Holdregel: er I flere, skal ALLE stande være klaret af mindst én på holdet, før Scenevagten lukker op.
+// Spiller man alene, skal man selv have STAMPS_REQUIRED stempler.
+const STATION_IDS = Object.keys(POSTS).filter((k) => POSTS[k].kind === 'station');
+const teamMode = (s) => s.players.size > 1;
+function teamStations(s) {
+  const got = new Set();
+  for (const p of s.players.values()) for (const id of p.solved) if (POSTS[id]?.kind === 'station') got.add(id);
+  return got;
+}
 function teamProgress(s) {
   let solved = 0;
+  if (teamMode(s)) {
+    for (const p of s.players.values()) for (const id of p.solved) if (POSTS[id]?.kind === 'gate') solved++;
+    solved += teamStations(s).size;
+    const required = s.players.size * 3 + STATION_IDS.length; // 2 bomme + Scenevagten pr. spiller + alle stande
+    return { solved, required, ratio: Math.min(1, solved / required) };
+  }
   for (const p of s.players.values()) {
     let gates = 0;
     for (const id of p.solved) if (POSTS[id]?.kind === 'gate') gates++;
@@ -581,7 +596,10 @@ const server = http.createServer(async (req, res) => {
         const post = POSTS[postId];
         if (!post) return json(res, 400, { error: 'Ukendt post' });
         if (p.solved.has(postId)) return json(res, 200, { solved: true, post: postId });
-        if (post.final && stampsOf(p) < STAMPS_REQUIRED) {
+        if (post.final && teamMode(s)) {
+          const got = teamStations(s), missing = STATION_IDS.filter((k) => !got.has(k));
+          if (missing.length) return json(res, 200, { locked: true, team: true, post: postId, missing, have: got.size, total: STATION_IDS.length });
+        } else if (post.final && stampsOf(p) < STAMPS_REQUIRED) {
           return json(res, 200, { locked: true, post: postId, need: STAMPS_REQUIRED - stampsOf(p), stamps: stampsOf(p) });
         }
         const a = assignQuestion(s, p, postId);

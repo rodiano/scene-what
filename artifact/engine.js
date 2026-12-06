@@ -21,6 +21,7 @@ const ENGINE = (() => {
 
   let roomApi = null;          // lobby-room (eller null)
   const photos = new Map();    // spiller-id -> profilbillede (data-URL)
+  const STATION_IDS = Object.keys(POSTS).filter((k) => POSTS[k].kind === 'station');
   const EMOTES = ['👋', '💃', '🎉', '❤️', '😂', '🤘', '👍', '🙌'];
   const lastEmote = new Map(); // spiller-id -> tidspunkt for seneste viste reaktion
   const validPhoto = (d) => (typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d) && d.length <= 20000 ? d : null);
@@ -136,13 +137,20 @@ const ENGINE = (() => {
   }
   function posterView(players, full) {
     const order = revealOrder();
-    let solved = 0;
-    for (const p of players) {
-      const gates = p.solved.filter((k) => POSTS[k].kind === 'gate').length;
-      const st = p.solved.filter((k) => POSTS[k].kind === 'station').length;
-      solved += gates + Math.min(st, STAMPS_REQUIRED);
+    let solved = 0, required;
+    if (players.length > 1) { // holdregel: alle stande skal klares af mindst én på holdet
+      const got = new Set();
+      for (const p of players) for (const k of p.solved) { if (POSTS[k].kind === 'gate') solved++; else got.add(k); }
+      solved += got.size;
+      required = players.length * 3 + STATION_IDS.length;
+    } else {
+      for (const p of players) {
+        const gates = p.solved.filter((k) => POSTS[k].kind === 'gate').length;
+        const st = p.solved.filter((k) => POSTS[k].kind === 'station').length;
+        solved += gates + Math.min(st, STAMPS_REQUIRED);
+      }
+      required = Math.max(1, players.length * (2 + STAMPS_REQUIRED + 1));
     }
-    const required = Math.max(1, players.length * (2 + STAMPS_REQUIRED + 1));
     const ratio = Math.min(1, solved / required);
     const shown = full ? order.length : Math.floor(ratio * 0.8 * order.length);
     const set = new Set(order.slice(0, shown));
@@ -342,7 +350,14 @@ const ENGINE = (() => {
       case 'post': {
         if (!POSTS[post]) err('Ukendt post');
         if (me.solved.includes(post)) return { solved: true, post };
-        if (POSTS[post].final && stamps() < STAMPS_REQUIRED) return { locked: true, post, need: STAMPS_REQUIRED - stamps(), stamps: stamps() };
+        if (POSTS[post].final) {
+          const players = allPlayers();
+          if (players.length > 1) { // holdregel
+            const got = new Set(players.flatMap((p) => p.solved.filter((k) => POSTS[k].kind === 'station')));
+            const missing = STATION_IDS.filter((k) => !got.has(k));
+            if (missing.length) return { locked: true, team: true, post, missing, have: got.size, total: STATION_IDS.length };
+          } else if (stamps() < STAMPS_REQUIRED) return { locked: true, post, need: STAMPS_REQUIRED - stamps(), stamps: stamps() };
+        }
         const a = assign(post);
         return qOut(post, QS[post][a.qi], a);
       }

@@ -459,6 +459,8 @@ label input { margin-top: 6px; font-weight: 400; }
 .crop-zoom { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 8px 0 0; font-weight: 600; }
 .crop-zoom input { width: min(200px, 55vw); accent-color: var(--accent); }
 .cropper .row { justify-content: center; margin-top: 6px; }
+.missing-list { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.missing-list li { background: #fff3d6; border-radius: 10px; padding: 4px 10px; font-size: 14px; }
 
 .net-text { background: #f3edff; border-radius: 12px; padding: 8px 12px; font-size: 14px; margin: 0 0 12px; }
 
@@ -893,6 +895,7 @@ const ENGINE = (() => {
 
   let roomApi = null;          // lobby-room (eller null)
   const photos = new Map();    // spiller-id -> profilbillede (data-URL)
+  const STATION_IDS = Object.keys(POSTS).filter((k) => POSTS[k].kind === 'station');
   const EMOTES = ['👋', '💃', '🎉', '❤️', '😂', '🤘', '👍', '🙌'];
   const lastEmote = new Map(); // spiller-id -> tidspunkt for seneste viste reaktion
   const validPhoto = (d) => (typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d) && d.length <= 20000 ? d : null);
@@ -1008,13 +1011,20 @@ const ENGINE = (() => {
   }
   function posterView(players, full) {
     const order = revealOrder();
-    let solved = 0;
-    for (const p of players) {
-      const gates = p.solved.filter((k) => POSTS[k].kind === 'gate').length;
-      const st = p.solved.filter((k) => POSTS[k].kind === 'station').length;
-      solved += gates + Math.min(st, STAMPS_REQUIRED);
+    let solved = 0, required;
+    if (players.length > 1) { // holdregel: alle stande skal klares af mindst én på holdet
+      const got = new Set();
+      for (const p of players) for (const k of p.solved) { if (POSTS[k].kind === 'gate') solved++; else got.add(k); }
+      solved += got.size;
+      required = players.length * 3 + STATION_IDS.length;
+    } else {
+      for (const p of players) {
+        const gates = p.solved.filter((k) => POSTS[k].kind === 'gate').length;
+        const st = p.solved.filter((k) => POSTS[k].kind === 'station').length;
+        solved += gates + Math.min(st, STAMPS_REQUIRED);
+      }
+      required = Math.max(1, players.length * (2 + STAMPS_REQUIRED + 1));
     }
-    const required = Math.max(1, players.length * (2 + STAMPS_REQUIRED + 1));
     const ratio = Math.min(1, solved / required);
     const shown = full ? order.length : Math.floor(ratio * 0.8 * order.length);
     const set = new Set(order.slice(0, shown));
@@ -1214,7 +1224,14 @@ const ENGINE = (() => {
       case 'post': {
         if (!POSTS[post]) err('Ukendt post');
         if (me.solved.includes(post)) return { solved: true, post };
-        if (POSTS[post].final && stamps() < STAMPS_REQUIRED) return { locked: true, post, need: STAMPS_REQUIRED - stamps(), stamps: stamps() };
+        if (POSTS[post].final) {
+          const players = allPlayers();
+          if (players.length > 1) { // holdregel
+            const got = new Set(players.flatMap((p) => p.solved.filter((k) => POSTS[k].kind === 'station')));
+            const missing = STATION_IDS.filter((k) => !got.has(k));
+            if (missing.length) return { locked: true, team: true, post, missing, have: got.size, total: STATION_IDS.length };
+          } else if (stamps() < STAMPS_REQUIRED) return { locked: true, post, need: STAMPS_REQUIRED - stamps(), stamps: stamps() };
+        }
         const a = assign(post);
         return qOut(post, QS[post][a.qi], a);
       }
@@ -1904,13 +1921,22 @@ $('admFinale').onclick = async () => {
 // HUD
 // ====================================================================
 function stationIds() { return Object.keys(POSTS).filter((k) => POSTS[k].kind === 'station'); }
+// Når I er flere: Scenevagten åbner først, når holdet tilsammen har klaret alle stande
+const teamMode = () => G.players.size > 1;
+function teamStationSet() {
+  const got = new Set();
+  for (const p of G.players.values()) for (const k of p.solved || []) if (POSTS[k]?.kind === 'station') got.add(k);
+  return got;
+}
 
 function updateHud() {
   const solved = mySolved();
-  const stamps = stationIds().filter((k) => solved.has(k));
-  const need = G.config.stampsRequired;
-  $('stampBar').innerHTML = `🎟️ ${Math.min(stamps.length, need)}/${need} ` +
-    stationIds().map((k) => `<span class="st ${solved.has(k) ? 'got' : ''}" title="${esc(POSTS[k].name)}">${POSTS[k].emoji}</span>`).join('');
+  const team = teamMode();
+  const got = team ? teamStationSet() : solved;   // på hold tæller alles stempler sammen
+  const stamps = stationIds().filter((k) => got.has(k));
+  const need = team ? stationIds().length : G.config.stampsRequired;
+  $('stampBar').innerHTML = `🎟️ ${team ? 'Holdet ' : ''}${Math.min(stamps.length, need)}/${need} ` +
+    stationIds().map((k) => `<span class="st ${got.has(k) ? 'got' : ''}" title="${esc(POSTS[k].name)}">${POSTS[k].emoji}</span>`).join('');
   $('teamCount').textContent = G.players.size;
   if (G.poster) $('posterCount').textContent = `${G.poster.revealed}/${G.poster.total}`;
   const openHelps = [...G.helps.values()].filter((h) => !h.done && h.pid !== G.pid);
@@ -1930,8 +1956,9 @@ function updateHud() {
     const routeGates = Object.keys(POSTS).filter((k) => POSTS[k].route === me.route);
     const left = routeGates.filter((k) => !solved.has(k));
     if (left.length) obj = `🚶 Find vej ind på festivalen – ${POSTS[left[0]].emoji} ${POSTS[left[0]].name} venter`;
+    else if (team && stamps.length < need) obj = `🎡 Holdet mangler ${need - stamps.length} ${need - stamps.length > 1 ? 'stande' : 'stand'}: ${stationIds().filter((k) => !got.has(k)).map((k) => POSTS[k].emoji).join(' ')} – del jer op!`;
     else if (stamps.length < need) obj = `🎡 Saml ${need - stamps.length} ${need - stamps.length > 1 ? 'stempler' : 'stempel'} mere fra standene på festivalpladsen`;
-    else obj = '🎟️ Du har stemplerne! Find Scenevagten ved det store hegn mod nord';
+    else obj = team ? '🎟️ Holdet har alle stande! Find Scenevagten ved det store hegn mod nord' : '🎟️ Du har stemplerne! Find Scenevagten ved det store hegn mod nord';
     if (!route) obj = '';
   }
   $('objective').textContent = obj;
@@ -1978,14 +2005,17 @@ $('emoteBar').onclick = async (ev) => {
 // Hold, chat, plakat
 // ====================================================================
 function renderTeam() {
-  const need = G.config.stampsRequired;
-  $('teamList').innerHTML = [...G.players.values()].map((p) => {
+  const team = teamMode();
+  const need = team ? stationIds().length : G.config.stampsRequired;
+  const teamGot = team ? teamStationSet() : null;
+  const head = team ? `<div class="note">🎟️ Holdet har ${teamGot.size}/${need} stande: ${stationIds().map((k) => `<span style="opacity:${teamGot.has(k) ? 1 : 0.3}">${POSTS[k].emoji}</span>`).join(' ')} – alle skal klares, før Scenevagten lukker jer ind.</div>` : '';
+  $('teamList').innerHTML = head + [...G.players.values()].map((p) => {
     const stamps = p.solved.filter((k) => POSTS[k]?.kind === 'station').length;
     const status = p.atStage ? '🎤 Ved hovedscenen' : `📍 ${zoneAt(p.x, p.y)}`;
     return `<div class="member">
       <div class="av" style="border-color:${esc(p.color)}">${G.photos.get(p.id) ? `<img src="${esc(G.photos.get(p.id).src)}" alt="">` : esc(p.avatar)}</div>
       <div class="info"><b>${esc(p.name)}${p.id === G.pid ? ' (dig)' : ''}${p.admin ? ' 🛠️' : ''}</b>
-        <small>${esc(status)} · 🎟️ ${Math.min(stamps, need)}/${need}</small></div>
+        <small>${esc(status)} · 🎟️ ${team ? stamps : Math.min(stamps, need)}${team ? '' : '/' + need}</small></div>
       <div class="dot ${p.online ? 'on' : ''}" title="${p.online ? 'Online' : 'Offline'}"></div>
     </div>`;
   }).join('');
@@ -2180,9 +2210,13 @@ async function openPost(postId) {
       return;
     }
     if (r.locked) {
-      $('qBody').innerHTML = `<p class="qtext">🛑 "Stop! Kun festivalgæster med mindst ${G.config.stampsRequired} stempler fra festivalpladsens stande må komme forbi."</p>
+      $('qBody').innerHTML = (r.team ? `<p class="qtext">🛑 "Stop! Holdet kommer kun forbi, når I tilsammen har klaret alle ${r.total} stande på festivalpladsen."</p>
+        <p>Holdet har ${r.have} af ${r.total}. Der mangler stadig:</p>
+        <ul class="missing-list">${(r.missing || []).map((k) => `<li>${POSTS[k]?.emoji || '❓'} ${esc(POSTS[k]?.name || k)}</li>`).join('')}</ul>
+        <div class="note">Del jer op – det er nok, at én på holdet klarer hver stand. Brug 💬 chatten til at aftale, hvem der tager hvad. Når alle stande er klaret, kan I alle komme forbi.</div>`
+        : `<p class="qtext">🛑 "Stop! Kun festivalgæster med mindst ${G.config.stampsRequired} stempler fra festivalpladsens stande må komme forbi."</p>
         <p>Du har ${r.stamps} ${r.stamps === 1 ? 'stempel' : 'stempler'} – du mangler <b>${r.need}</b>.</p>
-        <div class="note">Gå rundt til standene på festivalpladsen (${stationIds().map((k) => POSTS[k].emoji).join(' ')}) og svar på deres spørgsmål.</div>
+        <div class="note">Gå rundt til standene på festivalpladsen (${stationIds().map((k) => POSTS[k].emoji).join(' ')}) og svar på deres spørgsmål.</div>`) + `
         ${G.admin ? '<button id="admSkipBtn" class="btn admin-skip">⏭ Lad mig komme forbi (admin)</button>' : ''}`;
       if (G.admin) $('admSkipBtn').onclick = () => adminSkipPost(postId);
       openModal('qModal');
@@ -2729,7 +2763,7 @@ function drawPost(postId, c, x, y, px, py, t) {
     ctx.fillStyle = '#8a5a35'; roundRect(px + 1, py + 2, 30, 20, 5); ctx.fill();
     ctx.fillStyle = '#b37a46'; ctx.fillRect(px + 1, py + 2, 30, 6);
     emoji(post.emoji, px + 16, py + 18, 20);
-    if (solved) emoji('✅', px + 26, py + 6, 12);
+    if (solved || (teamMode() && teamStationSet().has(postId))) emoji('✅', px + 26, py + 6, 12);
     else { const b = Math.sin(t / 300) * 2; drawBubble(px + 16, py - 6 + b, '❓'); }
     return;
   }
@@ -3861,7 +3895,7 @@ function spatialAudio() {
   }
 }
 try { if (new URLSearchParams(location.search).get('debug') === 'lyd') window.__lydDebug = {}; } catch {}
-try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel() }; } catch {}
+try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k) }; } catch {}
 
 // kaldes ved første tryk/tast (browsere kræver det, før lyd må spille)
 // Mobil-browsere (især iPhone/Safari) tillader kun lyd, der startes fra et tryk. Derfor:
