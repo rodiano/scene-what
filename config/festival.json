@@ -13,24 +13,24 @@
     "PLADSHOLDERE: festivalnavn, dato, sted, kunstnere og hovednavn er opdigtede og skal skiftes ud."
   ],
   "festival": {
-    "name": "SOLSKINSFESTIVALEN",
-    "tagline": "Tre dage med musik, mad og venner",
-    "date": "19.–21. juni",
-    "place": "Engen bag skoven",
+    "name": "VIG FESTIVAL",
+    "tagline": "4 dage med musik, mad og familie",
+    "date": "7. – 10. juli",
+    "place": "Oppe nær Odden",
     "headlinerTeaser": "Aftenens hemmelige hovednavn er...",
     "finaleMessage": "Tak fordi I hjalp hinanden hele vejen frem. Rock on! 🤘"
   },
   "artists": {
     "headliners": [
-      "STJERNESKUD"
+      "SAVEUS"
     ],
     "lineup": [
-      "De Glade Trommer",
-      "Kaptajn Kazoo",
-      "Månekatten",
-      "Svedbåndet",
-      "Lille Lørdag",
-      "Bølgebryderne"
+      "Thomas Helmig",
+      "Svea S",
+      "Luftens Helte",
+      "TV-2",
+      "Dodo & The Dodos",
+      "Scarlet Pleasure"
     ]
   },
   "game": {
@@ -45,10 +45,26 @@
   },
   "band": {
     "members": [
-      { "role": "guitar", "name": "", "color": "#ff4f8b" },
-      { "role": "vokal", "name": "", "color": "#ffb627" },
-      { "role": "trommer", "name": "", "color": "#2ec4b6" },
-      { "role": "bas", "name": "", "color": "#7b2ff7" }
+      {
+        "role": "guitar",
+        "name": "",
+        "color": "#ff4f8b"
+      },
+      {
+        "role": "vokal",
+        "name": "",
+        "color": "#ffb627"
+      },
+      {
+        "role": "trommer",
+        "name": "",
+        "color": "#2ec4b6"
+      },
+      {
+        "role": "bas",
+        "name": "",
+        "color": "#7b2ff7"
+      }
     ],
     "image": null
   },
