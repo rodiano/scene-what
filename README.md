@@ -43,9 +43,10 @@ Indstilles i `config/festival.json` under `gift`:
 ## Selfie-avatar og 3D-look
 
 **Billede af sig selv:** På "Lav din festivalgænger" kan man trykke **📸 Tag et billede**. På mobil åbner det
-frontkameraet, på computer kan man vælge et billede eller trykke **💻 Brug webkamera**. Billedet beskæres
-til et kvadrat (ansigtet sidder typisk i den øverste del), gøres lille (ca. 3 KB) og bruges som hoved på figuren,
-på holdlisten og i pilene mod medspillere. Det huskes på enheden til næste gang, og man kan fjerne det igen.
+frontkameraet, på computer kan man vælge et billede eller trykke **💻 Brug webkamera**. Derefter vises en lille
+editor, hvor man trækker og zoomer, så ansigtet fylder cirklen. Billedet gemmes i 160×160 (ca. 4-10 KB) og bliver
+figurens hoved – en "bobblehead" med ring i spillerens farve – og vises også på holdlisten og i pilene mod
+medspillere. Det huskes på enheden til næste gang, og man kan fjerne det igen.
 
 - Billedet deles kun med holdet i det aktuelle spil. Node-serveren gemmer det kun i hukommelsen, så længe
   spillet findes.
@@ -61,6 +62,20 @@ på holdlisten og i pilene mod medspillere. Det huskes på enheden til næste ga
 - Spillerne er små 3D-figurer med krop, ben, der går, og et kugleformet hoved (selfie eller emoji) med lys og
   skygge. Ens egen figur har en lysende ring om fødderne.
 - Over hele billedet ligger sollys, dis mod "horisonten" og en let vignet.
+
+## Liv på festivalen
+
+- **Festivalgæster:** ca. 30 gæster går rundt på festivalpladsen, campingpladsen, parkeringen, busstoppet og ved
+  cyklerne. Seks danser foran teltscenen, og tre står i kø ved madboden. De sender af og til en lille reaktion.
+  Gæsterne er kun pynt (de findes hos hver spiller for sig og påvirker ikke spillet).
+- **Dans:** står man stille tæt på teltscenen (eller ved hovedscenen i finalen), danser figuren i takt med armene i
+  vejret.
+- **Reaktioner:** 😀-knappen i topbjælken sender 👋 💃 🎉 ❤️ 😂 🤘 👍 🙌 – holdet ser dem i en boble over ens
+  hoved. 💃 🎉 🤘 og 🙌 får figuren til at danse et øjeblik.
+- **Flag og lys:** flagguirlander og lyskæder hænger over festivalpladsen og campingpladsen og svajer i vinden.
+- **Fra eftermiddag til aften:** lyset følger holdets fremskridt – fra eftermiddag over solnedgang til aften, hvor
+  lyskæderne gløder. Finalen foregår om aftenen.
+- **Detaljer:** musiknoder fra teltscenen, grillrøg fra madboden, sommerfugle og støv under fødderne.
 
 ## Feriebyen (sidespor ved campingpladsen)
 

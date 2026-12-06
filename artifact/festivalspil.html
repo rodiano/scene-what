@@ -31,6 +31,7 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 .hidden { display: none !important; }
+[hidden] { display: none !important; }
 .screen { display: none; position: fixed; inset: 0; }
 .screen.active { display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
 #game.screen.active { padding: 0; display: block; overflow: hidden; user-select: none; -webkit-user-select: none; }
@@ -446,6 +447,19 @@ label input { margin-top: 6px; font-weight: 400; }
 .pov-head span { display: block; }
 .pov-head span + span { margin-top: 0.12em; }
 
+/* ---------- Emoji-reaktioner ---------- */
+.emote-bar { position: absolute; right: 8px; top: calc(env(safe-area-inset-top) + 58px); display: grid; grid-template-columns: repeat(4, 44px); gap: 6px; padding: 8px; background: rgba(255,250,240,0.96); border-radius: 16px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); z-index: 5; animation: sheetIn 0.18s ease-out; }
+.emote-bar button { font-size: 26px; width: 44px; height: 44px; border: 0; border-radius: 12px; background: #f3edff; cursor: pointer; }
+.emote-bar button:active { transform: scale(0.9); }
+
+/* ---------- Billed-editor (beskær og zoom) ---------- */
+.cropper { margin-top: 10px; text-align: center; }
+.cropper canvas { width: min(240px, 70vw); height: auto; aspect-ratio: 1; border-radius: 16px; touch-action: none; cursor: grab; background: #222; display: block; margin: 0 auto; }
+.cropper canvas:active { cursor: grabbing; }
+.crop-zoom { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 8px 0 0; font-weight: 600; }
+.crop-zoom input { width: min(200px, 55vw); accent-color: var(--accent); }
+.cropper .row { justify-content: center; margin-top: 6px; }
+
 .net-text { background: #f3edff; border-radius: 12px; padding: 8px 12px; font-size: 14px; margin: 0 0 12px; }
 
 </style>
@@ -520,6 +534,12 @@ label input { margin-top: 6px; font-weight: 400; }
         <button id="photoRemove" type="button" class="btn small" hidden>✕ Fjern billede</button>
         <input id="photoInput" type="file" accept="image/*" capture="user" hidden />
       </div>
+      <div id="cropBox" class="cropper" hidden>
+        <canvas id="cropCanvas" width="480" height="480" aria-label="Flyt og zoom dit billede"></canvas>
+        <label class="crop-zoom">🔍 <input type="range" id="cropZoom" min="1" max="4" step="0.01" value="1" /></label>
+        <p class="muted small-note">Træk billedet, så dit ansigt fylder cirklen – zoom med skyderen.</p>
+        <div class="row"><button id="cropOk" type="button" class="btn primary">✅ Brug billedet</button><button id="cropCancel" type="button" class="btn">Annuller</button></div>
+      </div>
       <div id="webcamBox" class="webcam" hidden>
         <video id="webcamVideo" playsinline muted autoplay></video>
         <div class="row"><button id="webcamSnap" type="button" class="btn primary">📸 Tag billedet</button><button id="webcamCancel" type="button" class="btn">Annuller</button></div>
@@ -544,6 +564,7 @@ label input { margin-top: 6px; font-weight: 400; }
         <button id="teamBtn" class="chip"><span id="netDot" title="Forbindelse til holdet">⚪</span> 👥 <span id="teamCount">1</span></button>
         <button id="helpBtn" class="chip hidden">🆘 <span id="helpCount" class="badge">0</span></button>
         <button id="adminBtn" class="chip admin-chip hidden" title="Admin">🛠️</button>
+        <button id="emoteBtn" class="chip" title="Send en reaktion">😀</button>
         <button id="muteBtn" class="chip" title="Slå lyd fra">🔊</button>
         <button id="chatBtn" class="chip">💬 <span id="chatBadge" class="badge hidden">0</span></button>
       </div>
@@ -551,6 +572,7 @@ label input { margin-top: 6px; font-weight: 400; }
 
     <div id="stampBar"></div>
     <div id="stageBanner" class="banner hidden"></div>
+    <div id="emoteBar" class="emote-bar" hidden><button type="button" data-e="👋">👋</button><button type="button" data-e="💃">💃</button><button type="button" data-e="🎉">🎉</button><button type="button" data-e="❤️">❤️</button><button type="button" data-e="😂">😂</button><button type="button" data-e="🤘">🤘</button><button type="button" data-e="👍">👍</button><button type="button" data-e="🙌">🙌</button></div>
     <div id="toasts"></div>
 
     <div id="joystick" class="hidden"><div id="knob"></div></div>
@@ -871,6 +893,8 @@ const ENGINE = (() => {
 
   let roomApi = null;          // lobby-room (eller null)
   const photos = new Map();    // spiller-id -> profilbillede (data-URL)
+  const EMOTES = ['👋', '💃', '🎉', '❤️', '😂', '🤘', '👍', '🙌'];
+  const lastEmote = new Map(); // spiller-id -> tidspunkt for seneste viste reaktion
   const validPhoto = (d) => (typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d) && d.length <= 20000 ? d : null);
   const sharePhoto = () => { if (me && room?.setBlob) room.setBlob('photo', { pid: me.pid, d: me.photo || null }); };
   const roomP = (async () => {
@@ -942,6 +966,7 @@ const ENGINE = (() => {
       g: me.sugg.slice(-8),
       ch: me.chat.slice(-6),
       f: me.finale ? 1 : 0,
+      em: me.em || null, // seneste emoji-reaktion { e, t }
       F: me.forceFinale ? 1 : 0, // admin har startet finalen for alle
     };
   }
@@ -1073,6 +1098,13 @@ const ENGINE = (() => {
       const seenChat = new Set(prev.chat.map((m) => m.pid + m.at));
       for (const m of s.chat) if (!seenChat.has(m.pid + m.at)) dispatch('chat', m);
       if (s.poster.revealed !== prev.poster.revealed) dispatch('poster', s.poster);
+      for (const pl of s.players) { // nye emoji-reaktioner fra medspillere
+        const em = pl._pr.em;
+        if (pl.id === me.pid || !em || typeof em.e !== 'string' || !Number.isFinite(em.t)) continue;
+        if (lastEmote.get(pl.id) === em.t) continue;
+        lastEmote.set(pl.id, em.t);
+        if (Date.now() - em.t < 5000 && EMOTES.includes(em.e)) dispatch('emote', { pid: pl.id, e: em.e });
+      }
     }
     prev = s;
     checkFinale(s.players);
@@ -1255,6 +1287,12 @@ const ENGINE = (() => {
         me.sugg.push({ r: h.rid, t: text, at: Date.now() }); me.sugg = me.sugg.slice(-8); push();
         return { ok: true };
       }
+      case 'emote': {
+        const e = String(body.e || '');
+        if (!EMOTES.includes(e)) err('Ukendt reaktion');
+        me.em = { e, t: Date.now() }; push();
+        return { ok: true };
+      }
       case 'chat': {
         const text = String(body.text || '').trim().slice(0, 200); if (!text) err('Tom besked');
         me.chat.push({ t: text, at: Date.now() }); me.chat = me.chat.slice(-6); push();
@@ -1423,6 +1461,56 @@ function toAvatarData(source, sw, sh, mirror = false) {
   for (const q of [0.78, 0.62, 0.48, 0.35]) { const d = cv.toDataURL('image/jpeg', q); if (d.length <= 14000) return d; }
   return null;
 }
+// Billed-editor: man trækker og zoomer selv ansigtet på plads i cirklen
+function openCropper(source, sw, sh, mirror, onDone) {
+  const cv = $('cropCanvas'), c = cv.getContext('2d'), N = cv.width, R = N * 0.46;
+  const st = { zoom: 1, cx: sw / 2, cy: sh * 0.42 };
+  const base = N / Math.min(sw, sh);
+  const clamp = () => {
+    const half = N / 2 / (base * st.zoom);
+    st.cx = Math.max(half, Math.min(sw - half, st.cx));
+    st.cy = Math.max(half, Math.min(sh - half, st.cy));
+  };
+  const drawTo = (ctx2, size) => {
+    const k = (base * st.zoom) * (size / N);
+    ctx2.save();
+    if (mirror) { ctx2.translate(size, 0); ctx2.scale(-1, 1); }
+    ctx2.drawImage(source, size / 2 - st.cx * k, size / 2 - st.cy * k, sw * k, sh * k);
+    ctx2.restore();
+  };
+  const paint = () => {
+    clamp();
+    c.clearRect(0, 0, N, N);
+    drawTo(c, N);
+    c.fillStyle = 'rgba(10,6,24,0.55)'; c.beginPath(); c.rect(0, 0, N, N); c.arc(N / 2, N / 2, R, 0, Math.PI * 2, true); c.fill('evenodd');
+    c.strokeStyle = '#fff'; c.lineWidth = 4; c.beginPath(); c.arc(N / 2, N / 2, R, 0, Math.PI * 2); c.stroke();
+  };
+  let drag = null;
+  cv.onpointerdown = (e) => { drag = { x: e.clientX, y: e.clientY }; cv.setPointerCapture(e.pointerId); };
+  cv.onpointermove = (e) => {
+    if (!drag) return;
+    const scaleCss = N / cv.getBoundingClientRect().width, k = base * st.zoom;
+    st.cx -= ((e.clientX - drag.x) * scaleCss / k) * (mirror ? -1 : 1);
+    st.cy -= (e.clientY - drag.y) * scaleCss / k;
+    drag = { x: e.clientX, y: e.clientY }; paint();
+  };
+  cv.onpointerup = cv.onpointercancel = () => { drag = null; };
+  cv.onwheel = (e) => { e.preventDefault(); st.zoom = Math.max(1, Math.min(4, st.zoom * (e.deltaY < 0 ? 1.08 : 0.93))); $('cropZoom').value = st.zoom; paint(); };
+  $('cropZoom').value = 1;
+  $('cropZoom').oninput = () => { st.zoom = Number($('cropZoom').value); paint(); };
+  $('cropOk').onclick = () => {
+    const out = document.createElement('canvas'); out.width = out.height = 160;
+    drawTo(out.getContext('2d'), 160);
+    let d = null;
+    for (const q of [0.8, 0.66, 0.52, 0.4]) { const x = out.toDataURL('image/jpeg', q); if (x.length <= 14000) { d = x; break; } }
+    $('cropBox').hidden = true;
+    onDone(d);
+  };
+  $('cropCancel').onclick = () => { $('cropBox').hidden = true; };
+  $('cropBox').hidden = false;
+  paint();
+  $('cropBox').scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+}
 
 // ====================================================================
 // Lobby
@@ -1514,9 +1602,10 @@ async function gotoCharacter(code) {
       const url = URL.createObjectURL(f);
       const img = new Image();
       await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = url; });
-      const d = toAvatarData(img, img.naturalWidth, img.naturalHeight);
-      URL.revokeObjectURL(url);
-      if (d) setMyPhoto(d); else $('charError').textContent = 'Billedet kunne ikke bruges – prøv et andet';
+      openCropper(img, img.naturalWidth, img.naturalHeight, false, (d) => {
+        URL.revokeObjectURL(url);
+        if (d) setMyPhoto(d); else $('charError').textContent = 'Billedet kunne ikke bruges – prøv et andet';
+      });
     } catch { $('charError').textContent = 'Billedet kunne ikke læses – prøv et andet (JPEG eller PNG)'; }
   };
   $('photoRemove').onclick = () => setMyPhoto(null);
@@ -1533,7 +1622,11 @@ async function gotoCharacter(code) {
   };
   $('webcamSnap').onclick = () => {
     const v = $('webcamVideo');
-    if (v.videoWidth) { const d = toAvatarData(v, v.videoWidth, v.videoHeight, true); if (d) setMyPhoto(d); }
+    if (v.videoWidth) {
+      const snap = document.createElement('canvas'); snap.width = v.videoWidth; snap.height = v.videoHeight;
+      snap.getContext('2d').drawImage(v, 0, 0);
+      openCropper(snap, snap.width, snap.height, true, (d) => { if (d) setMyPhoto(d); });
+    }
     stopCam();
   };
   $('webcamCancel').onclick = stopCam;
@@ -1613,6 +1706,7 @@ function connect() {
   });
   es.addEventListener('players', (e) => { setPlayers(JSON.parse(e.data).players, false); });
   es.addEventListener('photo', (e) => { const d = JSON.parse(e.data); setPhoto(d.pid, d.data); });
+  es.addEventListener('emote', (e) => { const d = JSON.parse(e.data); if (d.pid !== G.pid) showEmote(d.pid, d.e); });
   es.addEventListener('poster', (e) => { G.poster = JSON.parse(e.data); renderPoster(); updateHud(); });
   es.addEventListener('toast', (e) => { const d = JSON.parse(e.data); toast(esc(d.text)); });
   es.addEventListener('solved', (e) => {
@@ -1866,6 +1960,18 @@ $('helpBtn').onclick = () => { renderHelps(); openModal('helpModal'); };
 $('chatBtn').onclick = () => {
   G.unreadChat = 0; updateHud(); renderChat(); openModal('chatModal');
   setTimeout(() => $('chatInput').focus(), 50);
+};
+
+// ---- Emoji-reaktioner ----
+G.emotes = new Map(); // spiller-id -> { e, at, until }
+function showEmote(pid, e) { const now = performance.now(); G.emotes.set(pid, { e, at: now, until: now + 3200 }); }
+$('emoteBtn').onclick = () => { $('emoteBar').hidden = !$('emoteBar').hidden; };
+$('emoteBar').onclick = async (ev) => {
+  const b = ev.target.closest('[data-e]');
+  if (!b) return;
+  $('emoteBar').hidden = true;
+  showEmote(G.pid, b.dataset.e);
+  try { await api(`/api/s/${G.code}/emote`, auth({ e: b.dataset.e })); } catch { /* for hurtigt – vises bare lokalt */ }
 };
 
 // ====================================================================
@@ -2407,6 +2513,8 @@ function update(dt) {
   sendMove();
   stageCheck();
   spatialAudio();
+  updateNpcs(dt);
+  updateAmbient(dt, performance.now());
 }
 
 let lastSent = { x: 0, y: 0, moving: false, t: 0 }, sending = false;
@@ -2697,59 +2805,102 @@ function shade(hex, amt) { // amt > 0 lysere, < 0 mørkere
 }
 // Hovedet som en kugle: selfie eller emoji, med blankt højlys og mørkere kant
 function drawHead(p, cx, cy, r, flip = false) {
-  const img = photoOf(p.id);
+  const img = p.photoImg !== undefined ? p.photoImg : photoOf(p.id);
   ctx.save();
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
   if (img) {
+    // bobblehead med foto: ring i spillerens farve og kun let skygge, så ansigtet står tydeligt
+    ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(cx, cy, r + 2.6, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
     ctx.fillStyle = '#ddd'; ctx.fill(); ctx.clip();
     ctx.drawImage(img, cx - r, cy - r, r * 2, r * 2);
-  } else {
-    const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.4, 1, cx, cy, r);
-    g.addColorStop(0, shade(p.color, 0.55)); g.addColorStop(1, shade(p.color, 0.1));
-    ctx.fillStyle = g; ctx.fill(); ctx.clip();
-    if (flip) { ctx.translate(cx, 0); ctx.scale(-1, 1); ctx.translate(-cx, 0); }
-    emoji(p.avatar, cx, cy + r * 0.08, r * 1.45);
+    const hl = ctx.createRadialGradient(cx - r * 0.45, cy - r * 0.55, 0, cx - r * 0.45, cy - r * 0.55, r * 0.7);
+    hl.addColorStop(0, 'rgba(255,255,255,0.28)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = hl; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    const sh = ctx.createRadialGradient(cx, cy, r * 0.72, cx, cy, r * 1.02);
+    sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.2)');
+    ctx.fillStyle = sh; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+    return;
   }
+  const g = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.4, 1, cx, cy, r);
+  g.addColorStop(0, shade(p.color, 0.55)); g.addColorStop(1, shade(p.color, 0.1));
+  ctx.fillStyle = g; ctx.fill(); ctx.clip();
+  if (flip) { ctx.translate(cx, 0); ctx.scale(-1, 1); ctx.translate(-cx, 0); }
+  emoji(p.avatar, cx, cy + r * 0.08, r * 1.45);
   const hl = ctx.createRadialGradient(cx - r * 0.38, cy - r * 0.45, 0, cx - r * 0.38, cy - r * 0.45, r * 0.85);
-  hl.addColorStop(0, 'rgba(255,255,255,0.55)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = hl; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  hl.addColorStop(0, 'rgba(255,255,255,0.5)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hl; ctx.fillRect(cx - r - 20, cy - r - 20, r * 2 + 40, r * 2 + 40);
   const sh = ctx.createRadialGradient(cx - r * 0.2, cy - r * 0.25, r * 0.55, cx, cy, r * 1.05);
-  sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.38)');
-  ctx.fillStyle = sh; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.34)');
+  ctx.fillStyle = sh; ctx.fillRect(cx - r - 20, cy - r - 20, r * 2 + 40, r * 2 + 40);
   ctx.restore();
   ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.8;
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
 }
-// Spilleren som en lille 3D-figur: skygge, ben, kapsel-krop med lys og et kugle-hoved
-function playerBob(p, t) { return p.moving ? Math.abs(Math.sin(t / 110)) * 3 : Math.sin(t / 650 + p.rx) * 0.7; }
-function drawPlayer(p, t, isMe) {
-  const px = p.rx * TILE, py = p.ry * TILE;
-  const bob = playerBob(p, t);
-  const step = p.moving ? Math.sin(t / 110) : 0;
-  const lean = p.moving ? (p.dir === 'left' ? -0.09 : p.dir === 'right' ? 0.09 : 0) : 0;
-  ctx.globalAlpha = p.online || isMe ? 1 : 0.45;
-  // skygge (falder mod højre/ned, lyset kommer fra øverst til venstre)
-  ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(px + 5, py + 13, 12 - bob * 0.6, 4.5, 0, 0, Math.PI * 2); ctx.fill();
-  if (isMe) { // lysende ring om fødderne
-    ctx.strokeStyle = p.color; ctx.globalAlpha *= 0.6 + 0.3 * Math.sin(t / 300); ctx.lineWidth = 2.5;
+// Når kameraet er vippet, rettes figurerne op igen, så de står oprejst (som "billboards")
+const uprightScale = () => (canvas.classList.contains('tilt') ? 1.12 : 1);
+// Er der musik i nærheden? (teltscenen spiller altid; hovedscenen under finalen)
+function nearMusic(x, y) {
+  return Math.hypot(x - 17.5, y - 21.5) < 4.5 || (G.finale && inRect(STAGE, x, y));
+}
+// Fælles figur for spillere og festivalgæster
+function drawFigure(f, t) {
+  const px = f.x * TILE, py = f.y * TILE, sc = f.scale || 1;
+  const dancing = !f.moving && (f.dance || nearMusic(f.x, f.y));
+  const beat = (t + (f.phase || 0)) * Math.PI / 470; // 128 bpm
+  const bob = f.moving ? Math.abs(Math.sin(t / 110 + (f.phase || 0))) * 3 : dancing ? Math.abs(Math.sin(beat)) * 4.5 : Math.sin(t / 650 + f.x) * 0.7;
+  const step = f.moving ? Math.sin(t / 110 + (f.phase || 0)) : dancing ? Math.sin(beat) * 0.6 : 0;
+  const lean = f.moving ? (f.dir === 'left' ? -0.09 : f.dir === 'right' ? 0.09 : 0) : dancing ? Math.sin(beat / 2) * 0.13 : 0;
+  ctx.globalAlpha = f.alpha ?? 1;
+  ctx.fillStyle = 'rgba(0,0,0,.26)'; ctx.beginPath(); ctx.ellipse(px + 5 * sc, py + 13 * sc, (12 - bob * 0.6) * sc, 4.5 * sc, 0, 0, Math.PI * 2); ctx.fill();
+  if (f.me) {
+    ctx.strokeStyle = f.color; ctx.globalAlpha = (f.alpha ?? 1) * (0.6 + 0.3 * Math.sin(t / 300)); ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.ellipse(px, py + 12, 15, 6, 0, 0, Math.PI * 2); ctx.stroke();
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = f.alpha ?? 1;
   }
   ctx.save();
-  ctx.translate(px, py + 12); ctx.rotate(lean);
-  // ben
-  ctx.fillStyle = shade(p.color, -0.55);
+  ctx.translate(px, py + 12 * sc);
+  ctx.scale(sc, sc * uprightScale());
+  ctx.rotate(lean);
+  ctx.fillStyle = shade(f.color, -0.55);
   roundRect(-6 + step * 1.5, -7, 5, 8 - Math.max(0, step) * 2, 2.5); ctx.fill();
   roundRect(1 - step * 1.5, -7, 5, 8 - Math.max(0, -step) * 2, 2.5); ctx.fill();
   ctx.translate(0, -bob);
-  // krop: kapsel med lys fra venstre
   const g = ctx.createLinearGradient(-9, 0, 9, 0);
-  g.addColorStop(0, shade(p.color, 0.35)); g.addColorStop(0.45, p.color); g.addColorStop(1, shade(p.color, -0.35));
+  g.addColorStop(0, shade(f.color, 0.35)); g.addColorStop(0.45, f.color); g.addColorStop(1, shade(f.color, -0.35));
   ctx.fillStyle = g; roundRect(-9, -21, 18, 17, 8); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.25)'; roundRect(-6, -19, 4, 9, 2); ctx.fill();
+  if (dancing) { // armene i vejret
+    ctx.strokeStyle = shade(f.color, -0.2); ctx.lineWidth = 3.2; ctx.lineCap = 'round';
+    const a = Math.sin(beat) * 0.35;
+    ctx.beginPath(); ctx.moveTo(-8, -17); ctx.lineTo(-13 - a * 4, -30); ctx.moveTo(8, -17); ctx.lineTo(13 - a * 4, -30); ctx.stroke();
+  }
+  const r = f.photoImg ? 16 : 12;
+  drawHead(f, 0, -21 - r + 3, r, f.dir === 'left');
+  // emoji-reaktion over hovedet
+  const em = f.emote;
+  if (em) {
+    const k = Math.max(0.05, Math.min(1, (t - em.at) / 180)), y = -21 - r * 2 - 14 - (1 - k) * 6;
+    ctx.globalAlpha = (f.alpha ?? 1) * Math.max(0, Math.min(1, (em.until - t) / 400));
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(35,24,63,.6)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, y, 12 * k, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    emoji(em.e, 0, y + 1, 15 * k);
+  }
   ctx.restore();
-  drawHead(p, px + Math.sin(lean) * 22, py - 21 - bob, 12, p.dir === 'left');
   ctx.globalAlpha = 1;
+}
+function playerBob(p, t) { return p.moving ? Math.abs(Math.sin(t / 110)) * 3 : Math.sin(t / 650 + p.rx) * 0.7; }
+function drawPlayer(p, t, isMe) {
+  const em = G.emotes?.get(p.id);
+  const emote = em && em.until > t ? em : null;
+  drawFigure({
+    id: p.id, x: p.rx, y: p.ry, color: p.color, avatar: p.avatar, photoImg: photoOf(p.id),
+    moving: p.moving, dir: p.dir, me: isMe, alpha: p.online || isMe ? 1 : 0.45,
+    dance: emote && ['💃', '🎉', '🤘', '🙌'].includes(emote.e), emote, phase: (p.id.charCodeAt(0) || 0) * 37,
+  }, t);
 }
 function drawPlayerTag(p, t, isMe) {
   const px = p.rx * TILE, py = p.ry * TILE, bob = playerBob(p, t);
@@ -2757,7 +2908,7 @@ function drawPlayerTag(p, t, isMe) {
   ctx.font = 'bold 11px system-ui, sans-serif';
   const label = p.admin ? `🛠️ ${p.name}` : p.name;
   const w = ctx.measureText(label).width + 10;
-  const ty = py - 50 - bob;
+  const ty = py - (photoOf(p.id) ? 58 : 50) * uprightScale() - bob;
   ctx.fillStyle = 'rgba(0,0,0,.25)'; roundRect(px - w / 2 + 1.5, ty + 2, w, 15, 7); ctx.fill();
   ctx.fillStyle = isMe ? 'rgba(255,79,139,.95)' : 'rgba(27,16,55,.85)';
   roundRect(px - w / 2, ty, w, 15, 7); ctx.fill();
@@ -2765,6 +2916,149 @@ function drawPlayerTag(p, t, isMe) {
   const h = [...G.helps.values()].find((x) => x.pid === p.id && !x.done);
   if (h && !isMe) emoji('🆘', px + w / 2 + 8, ty + 7, 14);
   ctx.globalAlpha = 1;
+}
+
+// ====================================================================
+// Liv på festivalen: gæster, flagguirlander, lyskæder, aftenlys og små detaljer
+// ====================================================================
+const NPC_ZONES = [ // { område, antal } – gæster bliver i deres eget område
+  { r: { x: 14, y: 11, w: 22, h: 15 }, n: 13 }, // festivalpladsen
+  { r: { x: 36, y: 27, w: 13, h: 10 }, n: 5 },  // campingpladsen
+  { r: { x: 1, y: 27, w: 13, h: 10 }, n: 3 },   // parkeringen
+  { r: { x: 1, y: 1, w: 12, h: 12 }, n: 3 },    // busstoppet
+  { r: { x: 37, y: 1, w: 12, h: 12 }, n: 3 },   // cykelparkeringen
+];
+const NPC_LOOKS = ['🙂', '😎', '🤩', '😄', '🥳', '😺', '🐶', '🐵', '🐨', '🦁', '🐰', '🐷'];
+const NPC_COLORS = ['#e76f51', '#2a9d8f', '#e9c46a', '#264653', '#f4a261', '#8ab17d', '#b5838d', '#6d597a', '#457b9d', '#ef476f'];
+function npcWalkable(x, y, zone) {
+  const tx = Math.floor(x), ty = Math.floor(y), c = tileAt(tx, ty);
+  if (SOLID.has(c) || LEGEND[c] || FUN[c] || c === 'v') return false;
+  return !zone || inRect(zone, x, y);
+}
+function randomSpot(zone, rnd = Math.random) {
+  for (let i = 0; i < 60; i++) {
+    const x = zone.x + 0.5 + Math.floor(rnd() * zone.w), y = zone.y + 0.5 + Math.floor(rnd() * zone.h);
+    if (npcWalkable(x, y, zone) && npcWalkable(x - 0.3, y, zone) && npcWalkable(x + 0.3, y, zone)) return { x, y };
+  }
+  return null;
+}
+function makeNpcs() {
+  let seed = 4242; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const npcs = [];
+  const mk = (x, y, zone, extra = {}) => npcs.push({
+    x, y, zone, tx: x, ty: y, wait: rnd() * 3, speed: 1.1 + rnd() * 0.9, dir: 'down', moving: false,
+    color: NPC_COLORS[Math.floor(rnd() * NPC_COLORS.length)], avatar: NPC_LOOKS[Math.floor(rnd() * NPC_LOOKS.length)],
+    scale: 0.82 + rnd() * 0.12, phase: rnd() * 1000, photoImg: null, ...extra,
+  });
+  for (const z of NPC_ZONES) for (let i = 0; i < z.n; i++) { const p = randomSpot(z.r, rnd); if (p) mk(p.x, p.y, z.r); }
+  // dansere foran teltscenen og en kø ved madboden
+  for (let i = 0; i < 6; i++) mk(15.6 + (i % 3) * 1.5 + rnd() * 0.4, 21.25 + Math.floor(i / 3) * 0.55, null, { fixed: true, dance: true });
+  for (let i = 0; i < 3; i++) mk(16.5 + (i % 2 ? 0.25 : -0.1), 15.15 + i * 0.5, null, { fixed: true, queue: true, dir: 'up' });
+  return npcs;
+}
+function updateNpcs(dt) {
+  if (!G.npcs) G.npcs = makeNpcs();
+  const now = performance.now();
+  for (const n of G.npcs) {
+    if (n.fixed) {
+      if (Math.random() < dt * 0.04) n.emote = { e: n.dance ? ['🎵', '🤘', '😍', '🎶'][Math.floor(Math.random() * 4)] : ['🍔', '😋', '⏳'][Math.floor(Math.random() * 3)], at: now, until: now + 2200 };
+      continue;
+    }
+    if (n.wait > 0) { n.wait -= dt; n.moving = false; continue; }
+    const dx = n.tx - n.x, dy = n.ty - n.y, d = Math.hypot(dx, dy);
+    if (d < 0.08) {
+      n.moving = false; n.wait = 1 + Math.random() * 4;
+      const p = randomSpot(n.zone); if (p) { n.tx = p.x; n.ty = p.y; }
+      if (Math.random() < 0.25) n.emote = { e: ['👋', '🎉', '😄', '🎵', '❤️'][Math.floor(Math.random() * 5)], at: now, until: now + 2000 };
+      continue;
+    }
+    const st = Math.min(d, n.speed * dt), nx = n.x + (dx / d) * st, ny = n.y + (dy / d) * st;
+    if (npcWalkable(nx, ny, n.zone)) { n.x = nx; n.y = ny; n.moving = true; n.dir = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'up' : 'down'); }
+    else { n.wait = 0.5; const p = randomSpot(n.zone); if (p) { n.tx = p.x; n.ty = p.y; } }
+  }
+}
+// Hvor langt er det til aften? (0 = eftermiddag, 1 = aften) – følger holdets fremskridt, finalen er om aftenen
+function duskLevel() {
+  if (G.finale) return 1;
+  const r = G.poster?.progress?.ratio || 0;
+  return Math.max(0, Math.min(1, r * 0.95));
+}
+// Flagguirlander og lyskæder over festivalpladsen og campingpladsen (fliskoordinater)
+const BUNTING = [[14.2, 12.4, 24, 14.6], [26, 14.6, 35.8, 12.4], [14.2, 20.8, 24, 21.6], [26, 21.6, 35.8, 20.8], [24, 11.2, 24, 21.4], [37.2, 27.6, 48.6, 28.2]];
+const FLAG_COLORS = ['#ff4f6d', '#ffd166', '#06d6a0', '#118ab2', '#f78c6b', '#c77dff'];
+function drawBunting(t, dusk) {
+  for (const [ax, ay, bx, by] of BUNTING) {
+    const x1 = ax * TILE, y1 = ay * TILE - 34, x2 = bx * TILE, y2 = by * TILE - 34;
+    const len = Math.hypot(x2 - x1, y2 - y1), sag = Math.min(26, len * 0.09);
+    const pt = (k) => ({ x: x1 + (x2 - x1) * k, y: y1 + (y2 - y1) * k + Math.sin(k * Math.PI) * sag + Math.sin(t / 900 + k * 6) * 1.5 });
+    ctx.strokeStyle = 'rgba(60,40,30,.7)'; ctx.lineWidth = 1.2; ctx.beginPath();
+    for (let k = 0; k <= 1.001; k += 0.05) { const p = pt(k); k === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y); }
+    ctx.stroke();
+    const n = Math.max(3, Math.floor(len / 15));
+    for (let i = 1; i < n; i++) {
+      const k = i / n, p = pt(k), sw = Math.sin(t / 380 + i * 0.9) * 2.2;
+      if (i % 2) {
+        ctx.fillStyle = FLAG_COLORS[i % FLAG_COLORS.length];
+        ctx.beginPath(); ctx.moveTo(p.x - 5, p.y); ctx.lineTo(p.x + 5, p.y); ctx.lineTo(p.x + sw, p.y + 11); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.beginPath(); ctx.moveTo(p.x - 5, p.y); ctx.lineTo(p.x, p.y); ctx.lineTo(p.x + sw * 0.5, p.y + 5); ctx.closePath(); ctx.fill();
+      } else {
+        const on = 0.35 + dusk * 0.65 * (0.75 + 0.25 * Math.sin(t / 260 + i * 2.1));
+        ctx.fillStyle = `rgba(255,${200 + (i % 3) * 18},120,${0.45 + on * 0.55})`;
+        ctx.beginPath(); ctx.arc(p.x, p.y + 2, 2.2, 0, Math.PI * 2); ctx.fill();
+        if (dusk > 0.15) {
+          const g = ctx.createRadialGradient(p.x, p.y + 2, 0, p.x, p.y + 2, 14);
+          g.addColorStop(0, `rgba(255,214,140,${0.45 * dusk * on})`); g.addColorStop(1, 'rgba(255,214,140,0)');
+          ctx.fillStyle = g; ctx.fillRect(p.x - 14, p.y - 12, 28, 28);
+        }
+      }
+    }
+  }
+}
+function drawBuntingGlow(t, dusk) {
+  for (const [ax, ay, bx, by] of BUNTING) {
+    const x1 = ax * TILE, y1 = ay * TILE - 34, x2 = bx * TILE, y2 = by * TILE - 34;
+    const len = Math.hypot(x2 - x1, y2 - y1), sag = Math.min(26, len * 0.09), n = Math.max(3, Math.floor(len / 15));
+    for (let i = 2; i < n; i += 2) {
+      const k = i / n, x = x1 + (x2 - x1) * k, y = y1 + (y2 - y1) * k + Math.sin(k * Math.PI) * sag + Math.sin(t / 900 + k * 6) * 1.5 + 2;
+      const on = 0.75 + 0.25 * Math.sin(t / 260 + i * 2.1), a = Math.min(1, (dusk - 0.2) * 1.4) * on;
+      const g = ctx.createRadialGradient(x, y, 0, x, y, 18);
+      g.addColorStop(0, `rgba(255,220,150,${0.55 * a})`); g.addColorStop(0.35, `rgba(255,170,90,${0.18 * a})`); g.addColorStop(1, 'rgba(255,170,90,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - 18, y - 18, 36, 36);
+    }
+  }
+}
+// Småting: musiknoder fra teltscenen, grillrøg fra madboden, sommerfugle og støv under fødderne
+const AMB = { last: 0, smoke: [], dust: [], flies: null, lastDust: 0 };
+function updateAmbient(dt, t) {
+  if (t - AMB.last > 650) {
+    AMB.last = t;
+    notes.push({ x: (16 + Math.random() * 3) * TILE, y: 17.6 * TILE, vy: -18 - Math.random() * 14, life: 2.2, e: ['🎵', '🎶'][Math.floor(Math.random() * 2)] });
+    AMB.smoke.push({ x: 16.5 * TILE + (Math.random() - 0.5) * 10, y: 12.2 * TILE, r: 3, life: 2.4 });
+  }
+  for (const s of AMB.smoke) { s.y -= 10 * dt; s.x += Math.sin(t / 500 + s.r) * 4 * dt; s.r += 4 * dt; s.life -= dt; }
+  AMB.smoke = AMB.smoke.filter((s) => s.life > 0);
+  const me = G.me;
+  if (me && me.moving && t - AMB.lastDust > 110) { AMB.lastDust = t; AMB.dust.push({ x: me.x * TILE + (Math.random() - 0.5) * 8, y: me.y * TILE + 12, r: 2, life: 0.5 }); }
+  for (const d of AMB.dust) { d.r += 14 * dt; d.life -= dt; }
+  AMB.dust = AMB.dust.filter((d) => d.life > 0);
+  if (me) {
+    if (!AMB.flies) AMB.flies = Array.from({ length: 3 }, (_, i) => ({ x: me.x + i - 1, y: me.y - 1, a: i * 2 }));
+    for (const f of AMB.flies) {
+      f.a += dt * (0.8 + Math.random() * 0.4);
+      f.x += Math.cos(f.a) * dt * 1.2; f.y += Math.sin(f.a * 1.3) * dt * 0.9;
+      if (Math.hypot(f.x - me.x, f.y - me.y) > 6) { f.x = me.x + (Math.random() - 0.5) * 6; f.y = me.y + (Math.random() - 0.5) * 6; }
+    }
+  }
+}
+function drawGroundFx() { // støv under fødderne (tegnes på jorden)
+  for (const d of AMB.dust) { ctx.fillStyle = `rgba(200,180,140,${d.life * 0.9})`; ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill(); }
+}
+function drawSkyFx(t) { // røg og sommerfugle (over alt andet)
+  for (const s of AMB.smoke) { ctx.fillStyle = `rgba(235,235,240,${Math.min(0.45, s.life * 0.25)})`; ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill(); }
+  if (AMB.flies) for (const f of AMB.flies) {
+    const flap = Math.abs(Math.sin(t / 90 + f.a * 10));
+    ctx.save(); ctx.translate(f.x * TILE, f.y * TILE - 26); ctx.scale(0.5 + flap * 0.5, 1); emoji('🦋', 0, 0, 12); ctx.restore();
+  }
 }
 
 // Lys og dybde over hele billedet: varmt sollys fra øverst til venstre, dis mod "horisonten" og en vignet
@@ -2780,6 +3074,13 @@ function drawAtmosphere(w, h) {
     atmoCache = { w, h, sun, haze, vig };
   }
   for (const g of [atmoCache.sun, atmoCache.haze, atmoCache.vig]) { ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); }
+  // fra eftermiddag til solnedgang (varm orange) til aften (blå-lilla)
+  const d = duskLevel();
+  if (d > 0.02) {
+    const warm = Math.max(0, 1 - Math.abs(d - 0.5) * 2.2), night = Math.max(0, (d - 0.55) / 0.45);
+    if (warm > 0) { ctx.fillStyle = `rgba(255,128,50,${0.2 * warm})`; ctx.fillRect(0, 0, w, h); }
+    if (night > 0) { ctx.fillStyle = `rgba(24,20,78,${0.45 * night})`; ctx.fillRect(0, 0, w, h); }
+  }
 }
 
 // Bløde lydbølger fra scenen, når musikken spiller – viser, hvor lyden kommer fra
@@ -2902,14 +3203,22 @@ function render(t, dt) {
   // 2,5D: objekter og spillere tegnes række for række oppefra og ned,
   // så man går BAG træer, boder og huse (de har højde og rager op over rækken ovenfor)
   const ps = [...G.players.values()].sort((a, b) => a.ry - b.ry);
-  const feet = (p) => p.ry + 0.35;
+  drawGroundFx();
+  // spillere og festivalgæster i én liste, sorteret efter hvor fødderne står
+  const npcView = (G.npcs || []).filter((n) => n.x > x0 - 1 && n.x < x1 + 2 && n.y > y0 - 1 && n.y < y1 + 2)
+    .map((n) => ({ npc: n, ry: n.y }));
+  const actors = [...ps.map((p) => ({ p, ry: p.ry })), ...npcView].sort((a, b) => a.ry - b.ry);
+  const feet = (a) => a.ry + 0.35;
+  const drawActor = (a) => (a.p ? drawPlayer(a.p, t, a.p.id === G.pid) : drawFigure({ ...a.npc, emote: a.npc.emote && a.npc.emote.until > t ? a.npc.emote : null }, t));
   let pi = 0;
-  while (pi < ps.length && feet(ps[pi]) < y0) drawPlayer(ps[pi++], t, ps[pi - 1].id === G.pid);
+  while (pi < actors.length && feet(actors[pi]) < y0) drawActor(actors[pi++]);
   for (let y = y0; y <= y1; y++) {
     for (let x = x0; x <= x1; x++) if (!hiddenStage(x, y)) drawObject(MAP[y][x], x, y, x * TILE, y * TILE, t);
-    while (pi < ps.length && feet(ps[pi]) < y + 1) { const p = ps[pi++]; drawPlayer(p, t, p.id === G.pid); }
+    while (pi < actors.length && feet(actors[pi]) < y + 1) drawActor(actors[pi++]);
   }
-  while (pi < ps.length) { const p = ps[pi++]; drawPlayer(p, t, p.id === G.pid); }
+  while (pi < actors.length) drawActor(actors[pi++]);
+  drawBunting(t, duskLevel());
+  drawSkyFx(t);
   if (G.finale) drawConcert(t);
 
   // navneskilte og skilte øverst, så de altid kan læses
@@ -2945,6 +3254,15 @@ function render(t, dt) {
   // pile mod medspillere uden for skærmen
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawAtmosphere(w, h);
+  // lyskæderne lyser oven på aftenmørket
+  const dusk = duskLevel();
+  if (dusk > 0.2) {
+    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (w / 2 - cam.x * TILE * scale), dpr * (h / 2 - cam.y * TILE * scale));
+    ctx.globalCompositeOperation = 'lighter';
+    drawBuntingGlow(t, dusk);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
   for (const p of ps) {
     if (p.id === G.pid || !p.online) continue;
     const sx = (p.rx - cam.x) * TILE * scale + w / 2, sy = (p.ry - cam.y) * TILE * scale + h / 2;
@@ -3543,7 +3861,7 @@ function spatialAudio() {
   }
 }
 try { if (new URLSearchParams(location.search).get('debug') === 'lyd') window.__lydDebug = {}; } catch {}
-try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null) }; } catch {}
+try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel() }; } catch {}
 
 // kaldes ved første tryk/tast (browsere kræver det, før lyd må spille)
 // Mobil-browsere (især iPhone/Safari) tillader kun lyd, der startes fra et tryk. Derfor:

@@ -701,6 +701,14 @@ const server = http.createServer(async (req, res) => {
         return json(res, 200, { ok: true });
       }
 
+      case 'emote': { // emoji-reaktion over hovedet (højst én i sekundet)
+        const e = String(body.e || '');
+        if (!['👋', '💃', '🎉', '❤️', '😂', '🤘', '👍', '🙌'].includes(e)) return json(res, 400, { error: 'Ukendt reaktion' });
+        if (now() - (p.lastEmote || 0) < 900) return json(res, 429, { error: 'Lige et øjeblik' });
+        p.lastEmote = now();
+        broadcast(s, 'emote', { pid: p.id, e });
+        return json(res, 200, { ok: true });
+      }
       case 'chat': {
         const text = String(body.text || '').trim().slice(0, 200);
         if (!text) return json(res, 400, { error: 'Tom besked' });

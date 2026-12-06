@@ -20,6 +20,7 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 .hidden { display: none !important; }
+[hidden] { display: none !important; }
 .screen { display: none; position: fixed; inset: 0; }
 .screen.active { display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
 #game.screen.active { padding: 0; display: block; overflow: hidden; user-select: none; -webkit-user-select: none; }
@@ -434,3 +435,16 @@ label input { margin-top: 6px; font-weight: 400; }
 
 .pov-head span { display: block; }
 .pov-head span + span { margin-top: 0.12em; }
+
+/* ---------- Emoji-reaktioner ---------- */
+.emote-bar { position: absolute; right: 8px; top: calc(env(safe-area-inset-top) + 58px); display: grid; grid-template-columns: repeat(4, 44px); gap: 6px; padding: 8px; background: rgba(255,250,240,0.96); border-radius: 16px; box-shadow: 0 6px 20px rgba(0,0,0,0.35); z-index: 5; animation: sheetIn 0.18s ease-out; }
+.emote-bar button { font-size: 26px; width: 44px; height: 44px; border: 0; border-radius: 12px; background: #f3edff; cursor: pointer; }
+.emote-bar button:active { transform: scale(0.9); }
+
+/* ---------- Billed-editor (beskær og zoom) ---------- */
+.cropper { margin-top: 10px; text-align: center; }
+.cropper canvas { width: min(240px, 70vw); height: auto; aspect-ratio: 1; border-radius: 16px; touch-action: none; cursor: grab; background: #222; display: block; margin: 0 auto; }
+.cropper canvas:active { cursor: grabbing; }
+.crop-zoom { display: flex; align-items: center; gap: 8px; justify-content: center; margin: 8px 0 0; font-weight: 600; }
+.crop-zoom input { width: min(200px, 55vw); accent-color: var(--accent); }
+.cropper .row { justify-content: center; margin-top: 6px; }

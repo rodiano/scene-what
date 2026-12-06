@@ -21,6 +21,8 @@ const ENGINE = (() => {
 
   let roomApi = null;          // lobby-room (eller null)
   const photos = new Map();    // spiller-id -> profilbillede (data-URL)
+  const EMOTES = ['👋', '💃', '🎉', '❤️', '😂', '🤘', '👍', '🙌'];
+  const lastEmote = new Map(); // spiller-id -> tidspunkt for seneste viste reaktion
   const validPhoto = (d) => (typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d) && d.length <= 20000 ? d : null);
   const sharePhoto = () => { if (me && room?.setBlob) room.setBlob('photo', { pid: me.pid, d: me.photo || null }); };
   const roomP = (async () => {
@@ -92,6 +94,7 @@ const ENGINE = (() => {
       g: me.sugg.slice(-8),
       ch: me.chat.slice(-6),
       f: me.finale ? 1 : 0,
+      em: me.em || null, // seneste emoji-reaktion { e, t }
       F: me.forceFinale ? 1 : 0, // admin har startet finalen for alle
     };
   }
@@ -223,6 +226,13 @@ const ENGINE = (() => {
       const seenChat = new Set(prev.chat.map((m) => m.pid + m.at));
       for (const m of s.chat) if (!seenChat.has(m.pid + m.at)) dispatch('chat', m);
       if (s.poster.revealed !== prev.poster.revealed) dispatch('poster', s.poster);
+      for (const pl of s.players) { // nye emoji-reaktioner fra medspillere
+        const em = pl._pr.em;
+        if (pl.id === me.pid || !em || typeof em.e !== 'string' || !Number.isFinite(em.t)) continue;
+        if (lastEmote.get(pl.id) === em.t) continue;
+        lastEmote.set(pl.id, em.t);
+        if (Date.now() - em.t < 5000 && EMOTES.includes(em.e)) dispatch('emote', { pid: pl.id, e: em.e });
+      }
     }
     prev = s;
     checkFinale(s.players);
@@ -403,6 +413,12 @@ const ENGINE = (() => {
         if (body.option !== undefined && h.options) text = h.options[Number(body.option)] ?? text;
         if (!text) err('Tom besked');
         me.sugg.push({ r: h.rid, t: text, at: Date.now() }); me.sugg = me.sugg.slice(-8); push();
+        return { ok: true };
+      }
+      case 'emote': {
+        const e = String(body.e || '');
+        if (!EMOTES.includes(e)) err('Ukendt reaktion');
+        me.em = { e, t: Date.now() }; push();
         return { ok: true };
       }
       case 'chat': {

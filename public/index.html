@@ -78,6 +78,12 @@
         <button id="photoRemove" type="button" class="btn small" hidden>✕ Fjern billede</button>
         <input id="photoInput" type="file" accept="image/*" capture="user" hidden />
       </div>
+      <div id="cropBox" class="cropper" hidden>
+        <canvas id="cropCanvas" width="480" height="480" aria-label="Flyt og zoom dit billede"></canvas>
+        <label class="crop-zoom">🔍 <input type="range" id="cropZoom" min="1" max="4" step="0.01" value="1" /></label>
+        <p class="muted small-note">Træk billedet, så dit ansigt fylder cirklen – zoom med skyderen.</p>
+        <div class="row"><button id="cropOk" type="button" class="btn primary">✅ Brug billedet</button><button id="cropCancel" type="button" class="btn">Annuller</button></div>
+      </div>
       <div id="webcamBox" class="webcam" hidden>
         <video id="webcamVideo" playsinline muted autoplay></video>
         <div class="row"><button id="webcamSnap" type="button" class="btn primary">📸 Tag billedet</button><button id="webcamCancel" type="button" class="btn">Annuller</button></div>
@@ -102,6 +108,7 @@
         <button id="teamBtn" class="chip">👥 <span id="teamCount">1</span></button>
         <button id="helpBtn" class="chip hidden">🆘 <span id="helpCount" class="badge">0</span></button>
         <button id="adminBtn" class="chip admin-chip hidden" title="Admin">🛠️</button>
+        <button id="emoteBtn" class="chip" title="Send en reaktion">😀</button>
         <button id="muteBtn" class="chip" title="Slå lyd fra">🔊</button>
         <button id="chatBtn" class="chip">💬 <span id="chatBadge" class="badge hidden">0</span></button>
       </div>
@@ -109,6 +116,7 @@
 
     <div id="stampBar"></div>
     <div id="stageBanner" class="banner hidden"></div>
+    <div id="emoteBar" class="emote-bar" hidden><button type="button" data-e="👋">👋</button><button type="button" data-e="💃">💃</button><button type="button" data-e="🎉">🎉</button><button type="button" data-e="❤️">❤️</button><button type="button" data-e="😂">😂</button><button type="button" data-e="🤘">🤘</button><button type="button" data-e="👍">👍</button><button type="button" data-e="🙌">🙌</button></div>
     <div id="toasts"></div>
 
     <div id="joystick" class="hidden"><div id="knob"></div></div>
