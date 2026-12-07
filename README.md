@@ -87,6 +87,8 @@ Overnatningen er et efterspil til finalen:
    fårekyllinger (eller jeres egen `music.night`), og man går lidt langsommere og gaber en gang imellem 🥱.
    Alle bomme står åbne om natten, så alle kan nå campingpladsen og feriebyen, uanset hvor de startede.
    Tiden måles på hver enkelt enhed fra det øjeblik, showet starter der.
+   **Går man ud fra koncertpladsen** (gennem lågen ved Scenevagten), mens koncerten spiller, bliver det nat med det
+   samme for én, og man bliver spurgt om overnatning, også selvom tiden ikke er gået endnu.
 2. En gul pil viser vej ned til skiltet 🏕️ ved campingpladsen: *"Kan du lide at sove i telt?"*
    - **Ja:** man finder en ledig plads på campingpladsen og trykker **⛺**. Teltet slås op i ens egen farve, og
      man falder i søvn. Holdet kan se teltet med "z z z" over.

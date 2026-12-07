@@ -607,7 +607,7 @@ function updateHud() {
   else if (NIGHT.stage === 'asleep') obj = '😴 Godnat…';
   else if (NIGHT.stage === 'pitch') obj = inRect(CAMPING, G.me?.x ?? 0, G.me?.y ?? 0) ? '⛺ Find en ledig plads på campingpladsen og tryk på ⛺' : '⛺ Gå ned på campingpladsen og find en plads til dit telt';
   else if (NIGHT.stage === 'tired') obj = villageOpen() ? '🥱 Følg stien mod vest til sommerhuset i feriebyen 🏡' : '🥱 Du er træt! Find et sted at sove – gå til skiltet ved campingpladsen 🏕️';
-  else if (G.finale) obj = '🎶 Koncerten er i gang!';
+  else if (G.finale) obj = G.me && inRect(STAGE, G.me.x, G.me.y) ? '🎶 Koncerten er i gang! Når du er træt, så gå ud gennem lågen 🥱' : '🎶 Koncerten er i gang!';
   else if (solved.has('finale')) obj = G.me && inRect(STAGE.crowd, G.me.x, G.me.y) ? '🎶 Du er ved scenen – venter på holdet' : '🎤 Gå helt op foran scenen!';
   else {
     const route = ROUTES.find((r) => r.id === me.route);
@@ -919,8 +919,19 @@ function stopFinaleTrack(ms = 2500) {
   musicOn = false;
 }
 
+// Går man ud fra koncertpladsen, mens koncerten spiller, er festen slut for én: det bliver nat med det samme
+let wasAtConcert = null;
+function concertLeaveCheck() {
+  if (!G.me || !G.finale || NIGHT.stage !== 'day' || POV.active || tiredRunning) { wasAtConcert = null; return; }
+  // koncertpladsen inkl. hegnet og lågen (Scenevagten) – man er først ude, når man er gået helt igennem lågen
+  const inside = G.me.x >= STAGE.x - 1 && G.me.x < STAGE.x + STAGE.w + 1 && G.me.y < STAGE.y + STAGE.h + 1;
+  if (wasAtConcert === null) { wasAtConcert = inside; return; }
+  if (wasAtConcert && !inside) goTired(true);
+  wasAtConcert = inside;
+}
+
 let tiredRunning = false;
-async function goTired() {
+async function goTired(leftConcert = false) {
   if (tiredRunning || NIGHT.stage !== 'day') return;
   tiredRunning = true;
   const c = stayCfg();
@@ -949,6 +960,7 @@ async function goTired() {
   $('qEmoji').textContent = '🌙';
   $('qTitle').textContent = c.tiredTitle;
   $('qBody').innerHTML = `<div class="night-intro"><div class="night-yawn">🥱</div>
+    ${leftConcert ? '<p class="muted">🎶 Du har forladt koncertpladsen – musikken toner ud bag dig.</p>' : ''}
     <p class="qtext">${esc(c.tiredText)}</p>
     <div class="note">🏕️ Gå ned til skiltet ved campingpladsen i sydøst – pilen viser vejen.</div>
     <button id="nightGo" class="btn primary big">🔦 Find et sted at sove</button></div>`;
@@ -1552,6 +1564,7 @@ function update(dt) {
   spatialAudio();
   updateNpcs(dt);
   updateAmbient(dt, performance.now());
+  concertLeaveCheck();
 }
 
 let lastSent = { x: 0, y: 0, moving: false, t: 0 }, sending = false;
