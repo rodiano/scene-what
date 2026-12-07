@@ -37,7 +37,7 @@
     "stampsRequired": 3
   },
   "music": {
-    "background": "media/demo-baggrund.mp3",
+    "background": "media/bg-music.mp3",
     "backgroundVolume": 0.35,
     "finale": null,
     "finaleVolume": 0.8,
@@ -69,12 +69,12 @@
     "image": null
   },
   "stay": {
-    "question": "Kan du lide at sove i telt?",
+    "question": "Kan mor lide at sove i telt, på halvflade madrasser i sovepose?",
     "yes": "Fedt! Så er du det rette sted – find en god plads til dit telt her på campingpladsen. 🏕️",
-    "no": "Helt i orden – vi har noget andet til dig. Stien til feriebyen er nu åben. Følg den mod vest! 🏡",
+    "no": "Helt i orden – vi har noget andet til jer. Stien til feriebyen er nu åben. Følg den mod vest! 🏡",
     "title": "Sommerhuset",
     "text": "Et hyggeligt sommerhus med rigtige senge, varmt bad og kaffe på kanden. Her kan du overnatte under festivalen.",
-    "image": null,
+    "image": "media/hus.jpg",
     "link": null,
     "button": "Overnat her"
   },
