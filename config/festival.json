@@ -4,10 +4,10 @@
     "festival: navn, undertitel (tagline), dato, sted og slutbesked. Navn, undertitel, dato og sted afsløres FØRST i finalen.",
     "artists.headliners: liste med ét eller flere hemmelige hovednavne – afsløres i finalen, hvert på sin linje.",
     "artists.lineup: liste med de øvrige kunstnere – afsløres bogstav for bogstav undervejs. Skriv ikke hovednavnene her.",
-    "game.stampsRequired: antal stempler fra standene, før Scenevagten lukker op (1-6).",
+    "game.stampsRequired: antal stempler fra standene, før Scenevagten lukker op, når man spiller alene (1-6). Er I flere, skal holdet tilsammen klare alle 6 stande.",
     "music: stier til mp3/wav i media/ (eller https-links); null slår fra. background = loop under spillet, finale = loop når bandet spiller, finaleVideo = video i stedet for bandet (YouTube-link eller fil; ellers bruges media/finale-video.mp4 hvis den findes). Volume er 0-1.",
     "band: medlemmer (role: guitar/bas/vokal/trommer/keys, name, color) eller image = billede af bandet.",
-    "stay: feriebyen ved campingpladsen (spørgsmål, svar, tekst, image og link til sommerhuset).",
+    "stay: natten efter koncerten. tiredAfterSeconds = sekunder, bandet/videoen spiller, før alle bliver trætte og skal finde et sted at sove (telt på campingpladsen eller sommerhuset i feriebyen). Desuden spørgsmål, svar, tekst, image og link til sommerhuset.",
     "gift: julegaven før spillet (code ens for alle; tom = åbnes med et tryk; fjern blokken for at springe gaven over).",
     "adminKey: hemmelig nøgle til admin/dev-rollen (?admin=NØGLE). OBS: I Pages-versionen kan filen læses af alle.",
     "PLADSHOLDERE: festivalnavn, dato, sted, kunstnere og hovednavn er opdigtede og skal skiftes ud."
@@ -69,6 +69,7 @@
     "image": null
   },
   "stay": {
+    "tiredAfterSeconds": 120,
     "question": "Kan mor lide at sove i telt, på halvflade madrasser i sovepose?",
     "yes": "Fedt! Så er du det rette sted – find en god plads til dit telt her på campingpladsen. 🏕️",
     "no": "Helt i orden – vi har noget andet til jer. Stien til feriebyen er nu åben. Følg den mod vest! 🏡",
