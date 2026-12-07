@@ -1,5 +1,5 @@
 import {
-  TILE, MAP, W, H, POSTS, LEGEND, ROUTES, STAGE, LABELS, SOLID, FUN, VILLAGE,
+  TILE, MAP, W, H, POSTS, LEGEND, ROUTES, STAGE, LABELS, SOLID, FUN, VILLAGE, ZONES,
   tileAt, postAt, zoneAt, inRect, AVATARS, COLORS,
 } from './world.js';
 
@@ -355,6 +355,9 @@ function connect() {
     renderChat(); renderHelps(); renderPoster(); updateHud();
     setTimeout(() => preloadFinaleVideo(), 4000); // når spillet er kommet i gang
     activateAdmin();
+    loadNight();
+    if (isNight()) cricketsStart();
+    if (NIGHT.stage === 'asleep' || NIGHT.stage === 'morning') { NIGHT.overlayClosed = NIGHT.stage === 'morning' && !G.players.get(G.pid)?.sleep; renderNight(); }
     if (d.finale && !G.finale) {
       // Finalen er allerede i gang (fx genindlæst side): vis showet, hvis denne fane ikke har set det
       G.finale = d.finale;
@@ -553,6 +556,13 @@ $('admSoundTest').onclick = async () => {
 };
 $('admPlaza').onclick = () => adminGoto('plaza');
 $('admStage').onclick = () => adminGoto('stage');
+$('admNight').onclick = () => {
+  if (!G.finale) { toast('🌙 Natten kommer efter finalen – start finalen først'); return; }
+  if (NIGHT.stage !== 'day') { toast('🌙 Det er allerede nat'); return; }
+  closeModal('adminModal');
+  NIGHT.showAt = Date.now() - tiredAfterMs(); saveNight();
+  nightTick();
+};
 $('admFinale').onclick = async () => {
   const b = $('admFinale');
   if (!b.dataset.armed) { b.dataset.armed = '1'; b.firstChild.textContent = '🎬 Tryk igen for at starte finalen for alle'; return; }
@@ -580,6 +590,7 @@ function updateHud() {
   $('stampBar').innerHTML = `🎟️ ${team ? 'Holdet ' : ''}${Math.min(stamps.length, need)}/${need} ` +
     stationIds().map((k) => `<span class="st ${got.has(k) ? 'got' : ''}" title="${esc(POSTS[k].name)}">${POSTS[k].emoji}</span>`).join('');
   $('teamCount').textContent = G.players.size;
+  if (NIGHT.stage === 'asleep' || NIGHT.stage === 'morning') renderNight();
   if (G.poster) $('posterCount').textContent = `${G.poster.revealed}/${G.poster.total}`;
   const openHelps = [...G.helps.values()].filter((h) => !h.done && h.pid !== G.pid);
   $('helpBtn').classList.toggle('hidden', openHelps.length === 0);
@@ -591,6 +602,10 @@ function updateHud() {
   const me = G.players.get(G.pid);
   let obj = '';
   if (!me) obj = '';
+  else if (NIGHT.stage === 'morning') obj = '☀️ Godmorgen! Tak for i går – vi ses på festivalen 🎪';
+  else if (NIGHT.stage === 'asleep') obj = '😴 Godnat…';
+  else if (NIGHT.stage === 'pitch') obj = inRect(CAMPING, G.me?.x ?? 0, G.me?.y ?? 0) ? '⛺ Find en ledig plads på campingpladsen og tryk på ⛺' : '⛺ Gå ned på campingpladsen og find en plads til dit telt';
+  else if (NIGHT.stage === 'tired') obj = villageOpen() ? '🥱 Følg stien mod vest til sommerhuset i feriebyen 🏡' : '🥱 Du er træt! Find et sted at sove – gå til skiltet ved campingpladsen 🏕️';
   else if (G.finale) obj = '🎶 Koncerten er i gang!';
   else if (solved.has('finale')) obj = G.me && inRect(STAGE.crowd, G.me.x, G.me.y) ? '🎶 Du er ved scenen – venter på holdet' : '🎤 Gå helt op foran scenen!';
   else {
@@ -754,11 +769,15 @@ let qState = null; // { post, question, canAskTeam, canSkip, wrongOptions:Set }
 // ====================================================================
 const VREV = { start: null, lastX: null }; // animation af stien, der bygges ud
 const vKey = (k) => `festival:${k}:${G.code}`;
-function villageOpen() { try { return tabStore.getItem(vKey('village')) === 'open'; } catch { return false; } }
+function villageOpen() { if (!nightStarted()) return false; try { return tabStore.getItem(vKey('village')) === 'open'; } catch { return false; } }
 function stayCfg() {
   return {
     question: 'Kan du lide at sove i telt?',
     yes: 'Fedt! Så er du det rette sted – find en god plads til dit telt her på campingpladsen. 🏕️',
+    tiredTitle: 'Natten falder på',
+    tiredText: 'Puha, sikke en fest! Koncerten er slut, og du er blevet godt træt. Nu skal du finde et sted at sove.',
+    tiredCaption: '🥱 Puha… sikke en fest! Du er godt træt nu…',
+    morningText: 'Alle har sovet godt efter en fantastisk aften. Tak fordi I spillede med – vi ses på festivalen!',
     no: 'Helt i orden – vi har noget andet til dig. Stien til feriebyen er nu åben. Følg den mod vest! 🏡',
     title: 'Sommerhuset',
     text: 'Et hyggeligt sommerhus med rigtige senge, varmt bad og kaffe på kanden. Her kan du overnatte under festivalen.',
@@ -769,11 +788,24 @@ function stayCfg() {
 const safeUrl = (u) => (u && /^(https:\/\/|media\/|\/media\/)/i.test(String(u)) ? String(u) : null);
 function openFun(id) {
   if (G.currentPost) return;
+  if (id === 'fun:pitch') return pitchTent();
   const c = stayCfg();
   if (id === 'fun:tentSign' || id === 'fun:villageGate') {
     G.currentPost = id;
     $('qEmoji').textContent = '🏕️';
     $('qTitle').textContent = 'Campingpladsen';
+    if (!isNight()) { // overnatning først efter koncerten
+      $('qBody').innerHTML = NIGHT.stage === 'morning'
+        ? '<p class="qtext">☀️ Godmorgen! Campingpladsen vågner langsomt…</p>'
+        : `<p class="qtext">🌙 Overnatning? Det finder du ud af, når koncerten er slut!</p><p class="muted">Først skal du ind på festivalen og helt op til den store scene.</p>`;
+      openModal('qModal');
+      return;
+    }
+    if (NIGHT.stage === 'pitch') {
+      $('qBody').innerHTML = `<p class="qtext">⛺ Find en god plads på campingpladsen, og tryk på ⛺-knappen for at slå dit telt op.</p>`;
+      openModal('qModal');
+      return;
+    }
     if (villageOpen()) {
       $('qBody').innerHTML = `<p class="qtext">Stien til feriebyen er åben 🏡</p><p class="muted">Følg den mod vest – sommerhuset ligger for enden.</p>`;
       openModal('qModal');
@@ -785,7 +817,10 @@ function openFun(id) {
     $('tentYes').onclick = () => {
       $('tentFeedback').className = 'feedback good';
       $('tentFeedback').textContent = c.yes;
+      $('tentYes').disabled = $('tentNo').disabled = true;
       chime();
+      NIGHT.stage = 'pitch'; saveNight(); updateHud();
+      setTimeout(() => { closeModal('qModal'); toast('⛺ Gå hen på en ledig plads på campingpladsen og tryk på ⛺', 4500); }, 1800);
     };
     $('tentNo').onclick = () => {
       $('tentFeedback').className = 'feedback good';
@@ -798,8 +833,7 @@ function openFun(id) {
   }
   if (id === 'fun:stayHouse') {
     G.currentPost = id;
-    let chosen = false;
-    try { chosen = tabStore.getItem(vKey('stay')) === '1'; } catch {}
+    const chosen = NIGHT.where === 'house';
     const img = safeUrl(c.image), link = safeUrl(c.link);
     $('qEmoji').textContent = '🏡';
     $('qTitle').textContent = c.title;
@@ -807,16 +841,16 @@ function openFun(id) {
       ${img ? `<img class="stay-img" src="${esc(img)}" alt="${esc(c.title)}">` : `<div class="stay-img stay-ph" aria-hidden="true"><span>🏡</span></div>`}
       <p class="qtext">${esc(c.text)}</p>
       ${link ? `<p><a class="btn" href="${esc(link)}" target="_blank" rel="noopener">Se mere ↗</a></p>` : ''}
-      <button id="stayBtn" class="btn primary big" ${chosen ? 'disabled' : ''}>${chosen ? '✅ Du overnatter her' : `🛏️ ${esc(c.button)}`}</button>
+      ${isNight() ? `<button id="stayBtn" class="btn primary big" ${chosen ? 'disabled' : ''}>${chosen ? '✅ Du overnatter her' : `🛏️ ${esc(c.button)}`}</button>` : ''}
     </div>`;
     const im = $('qBody').querySelector('img.stay-img');
     if (im) im.onerror = () => im.replaceWith(Object.assign(document.createElement('div'), { className: 'stay-img stay-ph', innerHTML: '<span>🏡</span>' }));
-    $('stayBtn').onclick = async () => {
-      try { tabStore.setItem(vKey('stay'), '1'); } catch {}
+    if ($('stayBtn')) $('stayBtn').onclick = async () => {
       $('stayBtn').disabled = true; $('stayBtn').textContent = '✅ Du overnatter her';
-      chime(); burst(17.5, 29, 40);
-      toast(`🛏️ Godt valg – du overnatter i ${esc(c.title.toLowerCase())}!`);
-      try { await api(`/api/s/${G.code}/chat`, auth({ text: `🛏️ Jeg har valgt at overnatte i ${c.title.toLowerCase()} i feriebyen!` })); } catch {}
+      chime(); burst(DOOR_POS.x, DOOR_POS.y - 1, 40);
+      await sleep(1200);
+      closeModal('qModal');
+      goToSleep('house', DOOR_POS.x, DOOR_POS.y);
     };
     openModal('qModal');
   }
@@ -825,6 +859,7 @@ function openVillage() {
   try { tabStore.setItem(vKey('village'), 'open'); } catch {}
   VREV.start = performance.now(); VREV.lastX = null;
   toast('🏡 Stien til feriebyen bygges ud – følg den mod vest!', 4000);
+  updateHud();
   tone(523, 0.2, 'triangle', 0.1); tone(659, 0.2, 'triangle', 0.1, 0.15); tone(784, 0.35, 'triangle', 0.1, 0.3);
 }
 // Er stien/lågen ved x synlig endnu? (bygges ud fra skiltet mod vest)
@@ -835,6 +870,303 @@ function villageRevealedAt(x, t) {
 }
 function villageHidden(x, y, t) {
   return VILLAGE.pathRows.includes(y) && x >= VILLAGE.pathToX && x <= VILLAGE.pathFromX && !villageRevealedAt(x, t);
+}
+
+// ====================================================================
+// Natten efter koncerten: når showet (videoen/bandet) har kørt i
+// stay.tiredAfterSeconds sekunder (standard 120), bliver alle trætte og skal
+// finde et sted at sove – i telt på campingpladsen eller i sommerhuset i feriebyen.
+// Når alle på holdet sover, går solen op, og spillet slutter med "Godmorgen".
+// ====================================================================
+const CAMPING = ZONES.find((z) => z.name === 'Campingpladsen') || { x: 36, y: 27, w: 13, h: 10 };
+const SIGN_POS = (() => { for (let y = 0; y < H; y++) { const x = MAP[y].indexOf('p'); if (x >= 0) return { x: x + 0.5, y: y + 0.5 }; } return { x: 41.5, y: 30.5 }; })();
+const DOOR_POS = (() => { for (let y = 0; y < H; y++) { const x = MAP[y].indexOf('o'); if (x >= 0) return { x: x + 0.5, y: y + 0.5 }; } return { x: 17.5, y: 30.5 }; })();
+// stage: 'day' → 'tired' (find et sted) → 'pitch' (find en plads til teltet) → 'asleep' → 'morning'
+const NIGHT = { showAt: 0, stage: 'day', where: null, allAsleepAt: 0, yawnAt: 0, overlayClosed: false };
+const nightKey = () => `festival:night:${G.code}`;
+function loadNight() {
+  try { Object.assign(NIGHT, { showAt: 0, stage: 'day', where: null }, JSON.parse(tabStore.getItem(nightKey()) || '{}')); } catch {}
+}
+function saveNight() { try { tabStore.setItem(nightKey(), JSON.stringify({ showAt: NIGHT.showAt, stage: NIGHT.stage, where: NIGHT.where })); } catch {} }
+const isNight = () => NIGHT.stage !== 'day' && NIGHT.stage !== 'morning';
+const nightStarted = () => NIGHT.stage !== 'day';
+function tiredAfterMs() {
+  const v = Number(G.config?.stay?.tiredAfterSeconds);
+  return (Number.isFinite(v) && v >= 0 ? Math.max(5, v) : 120) * 1000;
+}
+// Kaldes, når bandet/videoen går på scenen (og ved genindlæsning under finalen)
+function markShowStart() {
+  if (NIGHT.showAt) return;
+  NIGHT.showAt = Date.now(); saveNight();
+}
+function nightTick() {
+  if (!G.code || !G.finale || NIGHT.stage !== 'day') return;
+  if (!NIGHT.showAt) markShowStart();
+  if (Date.now() - NIGHT.showAt >= tiredAfterMs()) goTired();
+}
+setInterval(nightTick, 1000);
+
+function stopFinaleTrack(ms = 2500) {
+  const a = MUSIC.fin;
+  if (a) {
+    a._live = false;
+    if (a._node && AC) { a._node.g.gain.setTargetAtTime(0, AC.currentTime, ms / 3000); setTimeout(() => { if (!a._live) a.pause(); }, ms); }
+    else fade(a, 0, ms, () => { if (!a._live) a.pause(); });
+  }
+  musicOn = false;
+}
+
+let tiredRunning = false;
+async function goTired() {
+  if (tiredRunning || NIGHT.stage !== 'day') return;
+  tiredRunning = true;
+  const c = stayCfg();
+  if (POV.active) {
+    POV.run++; // stop resten af showets tidsplan
+    $('povActions').classList.remove('on');
+    $('pov').classList.add('dim');
+    povCaption(c.tiredCaption, 'tired');
+    tone(392, 0.5, 'sine', 0.08); tone(330, 0.7, 'sine', 0.07, 0.4); // et lille gab
+    await sleep(3800);
+    $('pov').classList.add('fadeout');
+    stopFinaleTrack(2500);
+    await sleep(2200);
+    stopVideo();
+    $('pov').classList.add('hidden'); $('pov').classList.remove('fadeout'); POV.active = false;
+  } else {
+    stopVideo();
+    stopFinaleTrack(2500);
+  }
+  NIGHT.stage = 'tired'; saveNight();
+  tiredRunning = false;
+  cricketsStart();
+  yawn(true);
+  document.querySelectorAll('.modal:not(.hidden)').forEach((m) => closeModal(m.id));
+  G.currentPost = 'fun:night';
+  $('qEmoji').textContent = '🌙';
+  $('qTitle').textContent = c.tiredTitle;
+  $('qBody').innerHTML = `<div class="night-intro"><div class="night-yawn">🥱</div>
+    <p class="qtext">${esc(c.tiredText)}</p>
+    <div class="note">🏕️ Gå ned til skiltet ved campingpladsen i sydøst – pilen viser vejen.</div>
+    <button id="nightGo" class="btn primary big">🔦 Find et sted at sove</button></div>`;
+  $('nightGo').onclick = () => closeModal('qModal');
+  openModal('qModal');
+  updateHud();
+}
+
+// Gab: vis 🥱 over hovedet (og over for holdet en gang imellem)
+function yawn(share) {
+  showEmote(G.pid, '🥱');
+  if (share) api(`/api/s/${G.code}/emote`, auth({ e: '🥱' })).catch(() => {});
+}
+
+// Kan jeg slå mit telt op lige her?
+function pitchSpot() {
+  if (NIGHT.stage !== 'pitch' || !G.me) return null;
+  const tx = Math.floor(G.me.x), ty = Math.floor(G.me.y);
+  if (!inRect(CAMPING, tx + 0.5, ty + 0.5)) return null;
+  if (!['.', ','].includes(tileAt(tx, ty))) return null;
+  for (const [dx, dy] of [[0, -1], [-1, 0], [1, 0]]) if (SOLID.has(tileAt(tx + dx, ty + dy)) && tileAt(tx + dx, ty + dy) !== 'X') return null;
+  for (const p of G.players.values()) if (p.id !== G.pid && p.sleep?.w === 'tent' && Math.hypot(p.sleep.x - (tx + 0.5), p.sleep.y - (ty + 0.5)) < 1.4) return null;
+  return { x: tx + 0.5, y: ty + 0.5 };
+}
+
+async function goToSleep(where, x, y) {
+  NIGHT.stage = 'asleep'; NIGHT.where = where; NIGHT.overlayClosed = false; saveNight();
+  const mp = G.players.get(G.pid);
+  if (mp) mp.sleep = { w: where, x, y };
+  try { await api(`/api/s/${G.code}/sleep`, auth({ where, x, y })); } catch (e) { toast(esc(e.message)); }
+  api(`/api/s/${G.code}/emote`, auth({ e: '😴' })).catch(() => {});
+  const c = stayCfg();
+  api(`/api/s/${G.code}/chat`, auth({ text: where === 'tent' ? '⛺ Godnat! Jeg sover i mit telt på campingpladsen 😴' : `🏡 Godnat! Jeg sover i ${c.title.toLowerCase()} i feriebyen 😴` })).catch(() => {});
+  lullaby();
+  renderNight();
+  updateHud();
+}
+async function wakeUp() {
+  NIGHT.stage = NIGHT.where === 'tent' ? 'pitch' : 'tired'; NIGHT.where = null; saveNight();
+  const mp = G.players.get(G.pid);
+  if (mp) mp.sleep = null;
+  $('night').classList.add('hidden');
+  try { await api(`/api/s/${G.code}/sleep`, auth({ where: null })); } catch {}
+  updateHud();
+}
+async function pitchTent() {
+  const spot = pitchSpot();
+  if (!spot) return;
+  chime(); burst(spot.x, spot.y, 30);
+  toast('⛺ Teltet står! Godnat…', 2500);
+  G.me.x = spot.x; G.me.y = spot.y;
+  await sleep(900);
+  goToSleep('tent', spot.x, spot.y);
+}
+
+// Overlay: "Godnat" mens man sover – og "Godmorgen", når hele holdet sover
+function renderNight() {
+  const box = $('night');
+  if (!(NIGHT.stage === 'asleep' || NIGHT.stage === 'morning') || NIGHT.overlayClosed) { box.classList.add('hidden'); return; }
+  box.classList.remove('hidden');
+  const c = stayCfg();
+  const team = [...G.players.values()].filter((p) => p.online || p.id === G.pid);
+  const asleep = team.filter((p) => p.sleep);
+  const morning = NIGHT.stage === 'morning';
+  box.classList.toggle('morning', morning);
+  const me = G.players.get(G.pid);
+  if (morning) {
+    const P = G.poster || {};
+    const meta = [P.name, P.date, P.place].filter(Boolean).join(' · ');
+    $('nightEmoji').textContent = '☀️';
+    $('nightTitle').textContent = 'Godmorgen!';
+    $('nightText').innerHTML = `${esc(c.morningText)}${meta ? `<br><b class="night-meta">${esc(meta)}</b>` : ''}${G.finale?.message ? `<br><span class="muted">${esc(G.finale.message)}</span>` : ''}`;
+    $('nightWake').textContent = '🎪 Tilbage til festivalen';
+  } else {
+    $('nightEmoji').textContent = NIGHT.where === 'tent' ? '⛺' : '🏡';
+    $('nightTitle').textContent = `Godnat${me ? ', ' + me.name : ''}!`;
+    $('nightText').textContent = (NIGHT.where === 'tent' ? 'Du sover i dit telt på campingpladsen.' : `Du sover i ${c.title.toLowerCase()} i feriebyen.`)
+      + (asleep.length < team.length ? ' Når hele holdet er gået i seng, står solen op…' : ' Hele holdet sover… 🌙');
+    $('nightWake').textContent = '🔦 Stå op igen';
+  }
+  $('nightTeam').innerHTML = team.map((p) => `<div class="nt ${p.sleep ? 'zz' : ''}"><span class="nt-av" style="border-color:${esc(p.color)}">${G.photos.get(p.id) ? `<img src="${esc(G.photos.get(p.id).src)}" alt="">` : esc(p.avatar)}</span>
+    <b>${esc(p.name)}</b><small>${morning ? '☀️ Udhvilet' : p.sleep ? (p.sleep.w === 'tent' ? '😴 Sover i telt' : '😴 Sover i sommerhuset') : '🥱 Leder efter et sted at sove'}</small></div>`).join('');
+  // hele holdet sover → solopgang efter et øjeblik
+  if (!morning && team.length && asleep.length === team.length) {
+    if (!NIGHT.allAsleepAt) NIGHT.allAsleepAt = Date.now();
+    setTimeout(() => { if (NIGHT.stage === 'asleep' && NIGHT.allAsleepAt && Date.now() - NIGHT.allAsleepAt >= 5000) goMorning(); }, 5100);
+  } else NIGHT.allAsleepAt = 0;
+}
+function goMorning() {
+  NIGHT.stage = 'morning'; saveNight();
+  cricketsStop();
+  [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.35, 'triangle', 0.09, i * 0.14));
+  setTimeout(() => birdSong(), 900);
+  renderNight();
+  updateHud();
+}
+$('nightWake').onclick = () => {
+  if (NIGHT.stage === 'morning') {
+    NIGHT.overlayClosed = true; $('night').classList.add('hidden');
+    api(`/api/s/${G.code}/sleep`, auth({ where: null })).catch(() => {});
+    const mp = G.players.get(G.pid); if (mp) mp.sleep = null;
+    updateHud();
+  } else wakeUp();
+};
+$('nightPoster').onclick = () => { renderPoster(); openModal('posterModal'); };
+
+// ---- lyde om natten ----
+let crickets = null;
+function cricketsStart() {
+  if (crickets) return;
+  crickets = setInterval(() => {
+    if (MUSIC.muted || !AC || !isNight()) return;
+    const f = 4200 + Math.random() * 600;
+    for (let i = 0; i < 3; i++) tone(f, 0.04, 'sine', 0.012, i * 0.07);
+  }, 900 + Math.random() * 500);
+}
+function cricketsStop() { clearInterval(crickets); crickets = null; }
+function lullaby() { [659, 587, 523, 494, 523].forEach((f, i) => tone(f, 0.6, 'sine', 0.06, i * 0.45)); }
+function birdSong() { for (let i = 0; i < 6; i++) { const f = 2400 + Math.random() * 900; tone(f, 0.08, 'sine', 0.04, i * 0.16); tone(f * 1.25, 0.06, 'sine', 0.03, i * 0.16 + 0.07); } }
+
+// Hvor skal man hen lige nu? (til pilen på skærmen)
+function nightTarget() {
+  if (!G.me) return null;
+  if (NIGHT.stage === 'tired') return villageOpen() ? { ...DOOR_POS, e: '🏡' } : { ...SIGN_POS, e: '🏕️' };
+  if (NIGHT.stage === 'pitch' && !inRect(CAMPING, G.me.x, G.me.y)) return { x: CAMPING.x + CAMPING.w / 2, y: CAMPING.y + CAMPING.h / 2, e: '⛺' };
+  return null;
+}
+// Mørket: en lygte omkring én selv, varme lanterner ved teltene og ildfluer
+function drawNight(w, h, t) {
+  if (!isNight() || !G.me) return;
+  const { scale } = view;
+  const sx = (G.me.x - cam.x) * TILE * scale + w / 2, sy = (G.me.y - cam.y) * TILE * scale + h / 2;
+  const r = TILE * scale * 5.5;
+  const g = ctx.createRadialGradient(sx, sy, r * 0.25, sx, sy, r * 1.6);
+  g.addColorStop(0, 'rgba(6,8,32,0)'); g.addColorStop(0.45, 'rgba(6,8,32,0.35)'); g.addColorStop(1, 'rgba(6,8,32,0.62)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = 'lighter';
+  const toScreen = (x, y) => [(x - cam.x) * TILE * scale + w / 2, (y - cam.y) * TILE * scale + h / 2];
+  const glow = (x, y, rad, rgb, a) => {
+    const [px, py] = toScreen(x, y);
+    if (px < -rad || py < -rad || px > w + rad || py > h + rad) return;
+    const gg = ctx.createRadialGradient(px, py, 0, px, py, rad);
+    gg.addColorStop(0, `rgba(${rgb},${a})`); gg.addColorStop(1, `rgba(${rgb},0)`);
+    ctx.fillStyle = gg; ctx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+  };
+  const flick = (k) => 0.85 + Math.sin(t / 130 + k) * 0.08 + Math.sin(t / 47 + k * 3) * 0.05;
+  for (let y = CAMPING.y; y < CAMPING.y + CAMPING.h; y++) for (let x = CAMPING.x; x < CAMPING.x + CAMPING.w; x++) if (tileAt(x, y) === 'X') glow(x + 0.5, y + 0.4, TILE * scale * 1.6, '255,170,70', 0.32 * flick(x * 7 + y));
+  glow(SIGN_POS.x, SIGN_POS.y - 0.3, TILE * scale * 2.2, '255,200,110', 0.4 * flick(1));
+  if (villageOpen()) glow(DOOR_POS.x, DOOR_POS.y - 0.5, TILE * scale * 2.4, '255,210,120', 0.45 * flick(2));
+  for (const p of G.players.values()) if (p.sleep?.w === 'tent') glow(p.sleep.x, p.sleep.y - 0.2, TILE * scale * 1.5, '255,190,90', 0.35 * flick(p.sleep.x));
+  // ildfluer omkring kameraet
+  for (let i = 0; i < 16; i++) {
+    const fx = cam.x + Math.sin(t / 3100 + i * 7.3) * (6 + (i % 5)), fy = cam.y + Math.cos(t / 2700 + i * 3.1) * (4 + (i % 4));
+    const a = Math.max(0, Math.sin(t / 400 + i * 2.1));
+    glow(fx, fy, 7 * scale, '210,255,120', 0.7 * a);
+  }
+  ctx.globalCompositeOperation = 'source-over';
+}
+// Fra punkt på lærredet til skærmen (lærredet kan være vippet i 3D)
+let tiltCache = { t: 0, m: null, ox: 0, oy: 0 };
+function canvasToClient(x, y) {
+  if (!canvas.classList.contains('tilt')) return { x, y };
+  const now = performance.now();
+  if (now - tiltCache.t > 500) {
+    const cs = getComputedStyle(canvas);
+    try { tiltCache = { t: now, m: new DOMMatrix(cs.transform), ox: parseFloat(cs.transformOrigin), oy: parseFloat(cs.transformOrigin.split(' ')[1]) }; } catch { tiltCache = { t: now, m: null }; }
+  }
+  const { m, ox, oy } = tiltCache;
+  if (!m) return { x, y };
+  const a = x - ox, b = y - oy;
+  const wd = m.m14 * a + m.m24 * b + m.m44;
+  if (wd <= 0.05) return null; // bag horisonten
+  return { x: ox + (m.m11 * a + m.m21 * b + m.m41) / wd, y: oy + (m.m12 * a + m.m22 * b + m.m42) / wd };
+}
+// Pil mod næste mål (skiltet, sommerhuset eller campingpladsen)
+function drawNightGuide(w, h, t) {
+  const el = $('nightGuide');
+  const tg = nightTarget();
+  if (!tg || anyModalOpen()) { el.hidden = true; return; }
+  const { scale } = view;
+  const sx = (tg.x - cam.x) * TILE * scale + w / 2, sy = (tg.y - cam.y) * TILE * scale + h / 2;
+  const c = canvasToClient(sx, sy);
+  const vw = innerWidth, vh = innerHeight;
+  if (c && c.x > 30 && c.x < vw - 30 && c.y > 100 && c.y < vh - 80) {
+    el.hidden = true;
+    const bob = Math.sin(t / 220) * 5;
+    ctx.fillStyle = 'rgba(255,214,102,.95)';
+    ctx.beginPath(); ctx.moveTo(sx, sy - 34 * scale + bob); ctx.lineTo(sx - 10, sy - 50 * scale + bob); ctx.lineTo(sx + 10, sy - 50 * scale + bob); ctx.fill();
+    return;
+  }
+  // uden for skærmen: pil i kanten i retning af målet
+  let dx, dy;
+  if (c) { dx = c.x - vw / 2; dy = c.y - vh / 2; } else { dx = tg.x - G.me.x; dy = tg.y - G.me.y; }
+  const ang = Math.atan2(dy, dx);
+  const L = 54, T = 110, R = vw - 54, B = vh - 100;
+  const cx = vw / 2, cy = (T + B) / 2;
+  const k = Math.min(Math.abs((dx > 0 ? R - cx : L - cx) / (Math.cos(ang) || 1e-6)), Math.abs((dy > 0 ? B - cy : T - cy) / (Math.sin(ang) || 1e-6)));
+  el.hidden = false;
+  el.style.transform = `translate(${cx + Math.cos(ang) * k}px, ${cy + Math.sin(ang) * k}px)`;
+  el.querySelector('.ng-arrow').style.transform = `rotate(${ang}rad) translateX(32px)`;
+  el.querySelector('.ng-emoji').textContent = tg.e;
+}
+// Et telt i spillerens farve med "z z z" over
+function drawSleepTent(p, t) {
+  const px = p.sleep.x * TILE, py = p.sleep.y * TILE;
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(px + 3, py + 12, 17, 5, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = p.color; ctx.beginPath(); ctx.moveTo(px - 15, py + 12); ctx.lineTo(px, py - 16); ctx.lineTo(px + 15, py + 12); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.moveTo(px, py - 16); ctx.lineTo(px + 15, py + 12); ctx.lineTo(px, py + 12); ctx.fill();
+  ctx.fillStyle = 'rgba(20,12,40,.75)'; ctx.beginPath(); ctx.moveTo(px - 5, py + 12); ctx.lineTo(px, py - 2); ctx.lineTo(px + 5, py + 12); ctx.fill();
+  drawZzz(px + 8, py - 18, t, p.id);
+}
+function drawZzz(x, y, t, seed = '') {
+  const s = (seed.charCodeAt?.(0) || 0) * 13;
+  ctx.fillStyle = '#e8e4ff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < 3; i++) {
+    const k = ((t + s) / 2200 + i / 3) % 1;
+    ctx.globalAlpha = Math.sin(k * Math.PI) * 0.9;
+    ctx.font = `bold ${9 + k * 9}px system-ui, sans-serif`;
+    ctx.fillText('z', x + k * 12 + Math.sin(k * 6) * 3, y - k * 26);
+  }
+  ctx.globalAlpha = 1;
 }
 
 async function openPost(postId) {
@@ -1011,7 +1343,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
-const anyModalOpen = () => !!document.querySelector('.modal:not(.hidden)') || !$('pov').classList.contains('hidden');
+const anyModalOpen = () => !!document.querySelector('.modal:not(.hidden)') || !$('pov').classList.contains('hidden') || !$('night').classList.contains('hidden');
 
 const joy = { id: null, sx: 0, sy: 0, dx: 0, dy: 0, active: false, t: 0 };
 const canvas = $('canvas');
@@ -1073,7 +1405,7 @@ function handleTap(cx, cy) {
   const w = screenToWorld(c.x, c.y);
   const tx = Math.floor(w.x), ty = Math.floor(w.y);
   const post = interactivePostAt(tx, ty);
-  if (!post) return;
+  if (!post) { if (pitchSpot() && Math.hypot(w.x - G.me.x, w.y - G.me.y) < 1.6) pitchTent(); return; }
   const d = Math.hypot(tx + 0.5 - G.me.x, ty + 0.5 - G.me.y);
   if (d < 2.6) openPost(post);
   else toast(`${postInfo(post).emoji} Gå tættere på ${esc(postInfo(post).name)}`, 1800);
@@ -1083,6 +1415,7 @@ const FUN_INFO = {
   'fun:tentSign': { emoji: '🏕️', name: 'Skiltet' },
   'fun:villageGate': { emoji: '🌳', name: 'Hækken' },
   'fun:stayHouse': { emoji: '🛏️', name: 'Sommerhuset' },
+  'fun:pitch': { emoji: '⛺', name: 'Slå teltet op' },
 };
 function postInfo(id) { return FUN_INFO[id] || POSTS[id]; }
 function funId(tx, ty) {
@@ -1109,7 +1442,7 @@ function nearestPost(maxD = 1.9) {
       const d = Math.hypot(x + 0.5 - G.me.x, y + 0.5 - G.me.y);
       if (d < bd) { bd = d; best = p; }
     }
-  return best;
+  return best || (pitchSpot() ? 'fun:pitch' : null);
 }
 function interactNearest() { const p = nearestPost(); if (p) openPost(p); }
 $('actionBtn').onclick = interactNearest;
@@ -1149,7 +1482,7 @@ function onBump(post) {
 function update(dt) {
   if (!G.me) return;
   let vx = 0, vy = 0;
-  if (!anyModalOpen()) {
+  if (!anyModalOpen() && NIGHT.stage !== 'asleep') {
     if (keys.has('arrowleft') || keys.has('a')) vx -= 1;
     if (keys.has('arrowright') || keys.has('d')) vx += 1;
     if (keys.has('arrowup') || keys.has('w')) vy -= 1;
@@ -1160,11 +1493,16 @@ function update(dt) {
   if (len > 1) { vx /= len; vy /= len; }
   const moving = len > 0.15;
   const me = G.me;
+  const speed = SPEED * (isNight() ? 0.85 : 1); // træt efter koncerten
+  if (isNight() && NIGHT.stage !== 'asleep' && performance.now() > NIGHT.yawnAt) { // gab en gang imellem
+    const first = !NIGHT.yawnAt; NIGHT.yawnAt = performance.now() + 14000 + Math.random() * 8000;
+    if (!first) yawn(Math.random() < 0.5);
+  }
   if (moving) {
-    const nx = me.x + vx * SPEED * dt;
+    const nx = me.x + vx * speed * dt;
     const hx = hit(nx, me.y);
     if (!hx) me.x = nx; else if (Math.abs(vx) > 0.3) onBump(hx.post);
-    const ny = me.y + vy * SPEED * dt;
+    const ny = me.y + vy * speed * dt;
     const hy = hit(me.x, ny);
     if (!hy) me.y = ny; else if (Math.abs(vy) > 0.3) onBump(hy.post);
     me.dir = Math.abs(vx) > Math.abs(vy) ? (vx < 0 ? 'left' : 'right') : (vy < 0 ? 'up' : 'down');
@@ -1369,8 +1707,7 @@ function drawObject(c, x, y, px, py, t) {
       ctx.fillStyle = '#7a4a2a'; roundRect(px + 8, py, 16, 20, 3); ctx.fill();
       ctx.fillStyle = '#f2c14e'; ctx.beginPath(); ctx.arc(px + 21, py + 11, 1.6, 0, 7); ctx.fill();
       ctx.fillStyle = '#b5552b'; ctx.fillRect(px + 5, py + 21, 22, 6);
-      let chosen = false; try { chosen = tabStore.getItem(vKey('stay')) === '1'; } catch {}
-      drawBubble(px + 16, py - 4 + Math.sin(t / 300) * 2, chosen ? '✅' : '🛏️');
+      drawBubble(px + 16, py - 4 + Math.sin(t / 300) * 2, NIGHT.where === 'house' ? '💤' : '🛏️');
       break;
     }
     case 'p': { // skilt ved campingpladsen
@@ -1378,7 +1715,8 @@ function drawObject(c, x, y, px, py, t) {
       ctx.fillStyle = '#a8703f'; roundRect(px + 2, py + 2, 28, 14, 3); ctx.fill();
       ctx.strokeStyle = '#6b4a2b'; ctx.lineWidth = 1.5; ctx.stroke();
       emoji('🏕️', px + 16, py + 9, 11);
-      if (!villageOpen()) drawBubble(px + 16, py - 10 + Math.sin(t / 300) * 2, '❓');
+      if (NIGHT.stage === 'day') drawBubble(px + 16, py - 10 + Math.sin(t / 300) * 2, '🌙');
+      else if (NIGHT.stage === 'tired' && !villageOpen()) drawBubble(px + 16, py - 10 + Math.sin(t / 300) * 2, '❓');
       break;
     }
     case 'X': {
@@ -1655,6 +1993,7 @@ function updateNpcs(dt) {
 }
 // Hvor langt er det til aften? (0 = eftermiddag, 1 = aften) – følger holdets fremskridt, finalen er om aftenen
 function duskLevel() {
+  if (NIGHT.stage === 'morning') return 0.42; // solopgang
   if (G.finale) return 1;
   const r = G.poster?.progress?.ratio || 0;
   return Math.max(0, Math.min(1, r * 0.95));
@@ -1883,9 +2222,9 @@ function render(t, dt) {
   // spillere og festivalgæster i én liste, sorteret efter hvor fødderne står
   const npcView = (G.npcs || []).filter((n) => n.x > x0 - 1 && n.x < x1 + 2 && n.y > y0 - 1 && n.y < y1 + 2)
     .map((n) => ({ npc: n, ry: n.y }));
-  const actors = [...ps.map((p) => ({ p, ry: p.ry })), ...npcView].sort((a, b) => a.ry - b.ry);
+  const actors = [...ps.map((p) => ({ p, ry: p.sleep ? p.sleep.y : p.ry })), ...npcView].sort((a, b) => a.ry - b.ry);
   const feet = (a) => a.ry + 0.35;
-  const drawActor = (a) => (a.p ? drawPlayer(a.p, t, a.p.id === G.pid) : drawFigure({ ...a.npc, emote: a.npc.emote && a.npc.emote.until > t ? a.npc.emote : null }, t));
+  const drawActor = (a) => (a.p ? (a.p.sleep ? (a.p.sleep.w === 'tent' && drawSleepTent(a.p, t)) : drawPlayer(a.p, t, a.p.id === G.pid)) : drawFigure({ ...a.npc, emote: a.npc.emote && a.npc.emote.until > t ? a.npc.emote : null }, t));
   let pi = 0;
   while (pi < actors.length && feet(actors[pi]) < y0) drawActor(actors[pi++]);
   for (let y = y0; y <= y1; y++) {
@@ -1895,10 +2234,11 @@ function render(t, dt) {
   while (pi < actors.length) drawActor(actors[pi++]);
   drawBunting(t, duskLevel());
   drawSkyFx(t);
-  if (G.finale) drawConcert(t);
+  if (G.finale && !nightStarted()) drawConcert(t);
+  if (ps.some((p) => p.sleep?.w === 'house')) drawZzz(DOOR_POS.x * TILE + 26, (DOOR_POS.y - 2.2) * TILE, t, 'h');
 
   // navneskilte og skilte øverst, så de altid kan læses
-  for (const p of ps) drawPlayerTag(p, t, p.id === G.pid);
+  for (const p of ps) if (!p.sleep) drawPlayerTag(p, t, p.id === G.pid);
   for (const l of LABELS) {
     if (l.village && !villageOpen()) continue;
     ctx.font = 'bold 13px system-ui, sans-serif';
@@ -1920,7 +2260,7 @@ function render(t, dt) {
   ctx.fillStyle = '#10131c'; ctx.fill(fogDark);
   // vis medspillere selv i tågen, så man kan finde hinanden
   for (const p of ps) {
-    if (p.id === G.pid) continue;
+    if (p.id === G.pid || p.sleep) continue;
     const tx = Math.floor(p.rx), ty = Math.floor(p.ry);
     if (tx >= 0 && ty >= 0 && tx < W && ty < H && !G.explored[ty * W + tx]) {
       ctx.globalAlpha = 0.75; drawHead(p, p.rx * TILE, p.ry * TILE - 4, 10); ctx.globalAlpha = 1;
@@ -1930,6 +2270,7 @@ function render(t, dt) {
   // pile mod medspillere uden for skærmen
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawAtmosphere(w, h);
+  drawNight(w, h, t);
   // lyskæderne lyser oven på aftenmørket
   const dusk = duskLevel();
   if (dusk > 0.2) {
@@ -1940,7 +2281,7 @@ function render(t, dt) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   for (const p of ps) {
-    if (p.id === G.pid || !p.online) continue;
+    if (p.id === G.pid || !p.online || p.sleep) continue;
     const sx = (p.rx - cam.x) * TILE * scale + w / 2, sy = (p.ry - cam.y) * TILE * scale + h / 2;
     if (sx > 0 && sx < w && sy > 0 && sy < h) continue;
     const ang = Math.atan2(sy - h / 2, sx - w / 2);
@@ -1952,6 +2293,7 @@ function render(t, dt) {
     ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang); ctx.fillStyle = p.color;
     ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(14, -6); ctx.lineTo(14, 6); ctx.fill(); ctx.restore();
   }
+  drawNightGuide(w, h, t);
 }
 
 // ====================================================================
@@ -2227,6 +2569,7 @@ function stopVideo() {
 }
 // Bandet – eller videoen – går på scenen
 async function stageShow() {
+  markShowStart();
   const v = await Promise.race([finaleVideoSource(), sleep(2500).then(() => null)]);
   if (v) showVideo(v); else bandOn();
 }
@@ -2537,7 +2880,7 @@ function spatialAudio() {
   }
 }
 try { if (new URLSearchParams(location.search).get('debug') === 'lyd') window.__lydDebug = {}; } catch {}
-try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k) }; } catch {}
+try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); } }; } catch {}
 
 // kaldes ved første tryk/tast (browsere kræver det, før lyd må spille)
 // Mobil-browsere (især iPhone/Safari) tillader kun lyd, der startes fra et tryk. Derfor:
@@ -2719,7 +3062,7 @@ function startMusic() {
   const bass = [110, 110, 146.8, 130.8], mel = [440, 523, 587, 659, 587, 523, 440, 392];
   let step = 0;
   const tick = () => {
-    if (step > 32 * 8) return; // ca. 32 takter
+    if (step > 32 * 8 || nightStarted()) return; // ca. 32 takter
     const b = step % 8;
     if (b % 2 === 0) tone(60, 0.18, 'sine', 0.35);               // stortromme
     if (b === 2 || b === 6) noiseHit(0.12, 0.12);                  // lilletromme

@@ -22,7 +22,7 @@ const ENGINE = (() => {
   let roomApi = null;          // lobby-room (eller null)
   const photos = new Map();    // spiller-id -> profilbillede (data-URL)
   const STATION_IDS = Object.keys(POSTS).filter((k) => POSTS[k].kind === 'station');
-  const EMOTES = ['👋', '💃', '🎉', '❤️', '😂', '🤘', '👍', '🙌'];
+  const EMOTES = ['👋', '💃', '🎉', '❤️', '😂', '🤘', '👍', '🙌', '🥱', '😴'];
   const lastEmote = new Map(); // spiller-id -> tidspunkt for seneste viste reaktion
   const validPhoto = (d) => (typeof d === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(d) && d.length <= 20000 ? d : null);
   const sharePhoto = () => { if (me && room?.setBlob) room.setBlob('photo', { pid: me.pid, d: me.photo || null }); };
@@ -85,12 +85,13 @@ const ENGINE = (() => {
       route: p.r, x, y, dir: p.d || 'down', moving: !!p.m, online, solved,
       atStage: solved.includes('finale') && inRect(STAGE.crowd, x, y),
       admin: !!p.adm,
+      sleep: Array.isArray(p.z) && ['tent', 'house'].includes(p.z[0]) ? { w: p.z[0], x: +p.z[1] || 0, y: +p.z[2] || 0 } : null,
       _pr: pr,
     };
   }
   function myPresence() {
     return {
-      p: { id: me.pid, adm: me.admin ? 1 : 0, n: me.name, a: me.avatar, c: me.color, r: me.route, x: +me.x.toFixed(2), y: +me.y.toFixed(2), d: me.dir, m: me.moving, s: me.solved, q: Object.fromEntries(Object.entries(me.assigned).map(([k, v]) => [k, v.qi])) },
+      p: { id: me.pid, adm: me.admin ? 1 : 0, n: me.name, a: me.avatar, c: me.color, r: me.route, x: +me.x.toFixed(2), y: +me.y.toFixed(2), d: me.dir, m: me.moving, s: me.solved, z: me.sleep || undefined, q: Object.fromEntries(Object.entries(me.assigned).map(([k, v]) => [k, v.qi])) },
       h: me.helps.slice(-4).map((h) => ({ r: h.rid, post: h.post, qi: h.qi, done: h.done, ans: h.ans || '', at: h.at })),
       g: me.sugg.slice(-8),
       ch: me.chat.slice(-6),
@@ -434,6 +435,14 @@ const ENGINE = (() => {
         const e = String(body.e || '');
         if (!EMOTES.includes(e)) err('Ukendt reaktion');
         me.em = { e, t: Date.now() }; push();
+        return { ok: true };
+      }
+      case 'sleep': {
+        const w = body?.where;
+        if (!w) me.sleep = null;
+        else if (w === 'tent' || w === 'house') me.sleep = [w, +(+body.x || 0).toFixed(2), +(+body.y || 0).toFixed(2)];
+        else err('Ukendt sted');
+        push();
         return { ok: true };
       }
       case 'chat': {
