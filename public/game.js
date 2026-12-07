@@ -523,13 +523,13 @@ $('admSoundTest').onclick = async () => {
   const acResume = AC ? AC.resume().catch(() => {}) : Promise.resolve();
   tone(880, 0.3, 'sine', 0.25);
   const mk = (src) => { if (!src) return null; const a = new Audio(src); a.preload = 'auto'; return a; };
-  const bgA = mk(m.background), finA = mk(m.finale);
+  const bgA = mk(m.background), finA = mk(m.finale), nightA = mk(m.night);
   if (finaleVideoSource.value === undefined) finaleVideoSource(); // normalt allerede afklaret, når spillet er i gang
   const vsrc = finaleVideoSource.value || null;
   let vid = null;
   if (vsrc?.type === 'file') { vid = document.createElement('video'); vid.src = PRELOAD.url || vsrc.src; vid.playsInline = true; vid.setAttribute('playsinline', ''); }
   const started = new Map();
-  for (const el of [bgA, finA, vid]) if (el) started.set(el, el.play().then(() => (el === bgA ? 'ok' : (el.pause(), 'ok'))).catch((e) => e?.name || 'fejl'));
+  for (const el of [bgA, finA, nightA, vid]) if (el) started.set(el, el.play().then(() => (el === bgA ? 'ok' : (el.pause(), 'ok'))).catch((e) => e?.name || 'fejl'));
   // 2) resultater
   await acResume;
   rows.length = 0;
@@ -547,6 +547,7 @@ $('admSoundTest').onclick = async () => {
   };
   await playFor(bgA, 'Baggrundsmusik', m.background);
   await playFor(finA, 'Finalemusik', m.finale);
+  if (m.night) await playFor(nightA, 'Natmusik', m.night); else add(null, 'Natmusik: ikke sat op – fårekyllinger bruges om natten');
   if (vsrc?.type === 'youtube') add(null, 'Finalevideo fra YouTube: på iPhone kan det kræve et tryk på afspil-knappen i finalen');
   else if (vsrc?.type === 'file') {
     out.appendChild(vid);
@@ -888,6 +889,8 @@ function loadNight() {
   try { Object.assign(NIGHT, { showAt: 0, stage: 'day', where: null }, JSON.parse(tabStore.getItem(nightKey()) || '{}')); } catch {}
 }
 function saveNight() { try { tabStore.setItem(nightKey(), JSON.stringify({ showAt: NIGHT.showAt, stage: NIGHT.stage, where: NIGHT.where })); } catch {} }
+// Om natten står alle bomme åbne, så alle kan nå campingpladsen og feriebyen
+const gateOpen = (k) => mySolved().has(k) || nightStarted();
 const isNight = () => NIGHT.stage !== 'day' && NIGHT.stage !== 'morning';
 const nightStarted = () => NIGHT.stage !== 'day';
 function tiredAfterMs() {
@@ -949,7 +952,7 @@ async function goTired() {
     <p class="qtext">${esc(c.tiredText)}</p>
     <div class="note">🏕️ Gå ned til skiltet ved campingpladsen i sydøst – pilen viser vejen.</div>
     <button id="nightGo" class="btn primary big">🔦 Find et sted at sove</button></div>`;
-  $('nightGo').onclick = () => closeModal('qModal');
+  $('nightGo').onclick = () => { closeModal('qModal'); nightMusicStart(); }; // et tryk: nu må lyden starte (iPhone)
   openModal('qModal');
   updateHud();
 }
@@ -1054,15 +1057,35 @@ $('nightPoster').onclick = () => { renderPoster(); openModal('posterModal'); };
 
 // ---- lyde om natten ----
 let crickets = null;
+function nightMusicStart() {
+  const m = musicCfg();
+  if (!m.night || MUSIC.muted) return;
+  if (!MUSIC.night) MUSIC.night = makeTrack(m.night, clampVol(m.nightVolume, 0.4));
+  const a = MUSIC.night;
+  a._live = true; a._stopping = false;
+  setTrackLevel(a, a._vol, 0, 20000, 1.2);
+  if (!a.paused) return;
+  a.play().then(() => { a._pending = false; }).catch((e) => {
+    if (e && e.name === 'NotAllowedError') { a._pending = true; soundHintShown = false; soundHint(); } // iPhone: kræver et tryk
+  });
+}
+function nightMusicStop(ms = 3000) {
+  const a = MUSIC.night;
+  if (!a) return;
+  a._live = false; a._stopping = true;
+  if (a._node && AC) { a._node.g.gain.setTargetAtTime(0, AC.currentTime, ms / 3000); setTimeout(() => { if (!a._live) a.pause(); }, ms); }
+  else fade(a, 0, ms, () => { if (!a._live) a.pause(); });
+}
 function cricketsStart() {
-  if (crickets) return;
+  nightMusicStart();
+  if (crickets || musicCfg().night) return; // med egen natmusik: ingen syntetiske fårekyllinger
   crickets = setInterval(() => {
     if (MUSIC.muted || !AC || !isNight()) return;
     const f = 4200 + Math.random() * 600;
     for (let i = 0; i < 3; i++) tone(f, 0.04, 'sine', 0.012, i * 0.07);
   }, 900 + Math.random() * 500);
 }
-function cricketsStop() { clearInterval(crickets); crickets = null; }
+function cricketsStop() { clearInterval(crickets); crickets = null; nightMusicStop(); }
 function lullaby() { [659, 587, 523, 494, 523].forEach((f, i) => tone(f, 0.6, 'sine', 0.06, i * 0.45)); }
 function birdSong() { for (let i = 0; i < 6; i++) { const f = 2400 + Math.random() * 900; tone(f, 0.08, 'sine', 0.04, i * 0.16); tone(f * 1.25, 0.06, 'sine', 0.03, i * 0.16 + 0.07); } }
 
@@ -1429,7 +1452,7 @@ function interactivePostAt(tx, ty) {
   if (fun) return fun;
   const post = postAt(tx, ty);
   if (!post) return null;
-  if (POSTS[post].kind === 'gate' && mySolved().has(post)) return null;
+  if (POSTS[post].kind === 'gate' && gateOpen(post)) return null;
   return post;
 }
 function nearestPost(maxD = 1.9) {
@@ -1457,7 +1480,7 @@ function solidTile(tx, ty) {
   if (SOLID.has(c)) return true;
   if (FUN[c]) return FUN[c] === 'villageGate' ? !villageOpen() : true;
   const post = LEGEND[c];
-  if (post) return POSTS[post].kind === 'station' || !mySolved().has(post);
+  if (post) return POSTS[post].kind === 'station' || !gateOpen(post);
   return false;
 }
 function hit(x, y) {
@@ -1474,7 +1497,7 @@ function onBump(post) {
   if (bump.post === post && t - bump.t < 600) { bump.t = t; return; }
   bump = { post, t };
   if (!anyModalOpen()) {
-    if (POSTS[post]?.kind === 'gate' && mySolved().has(post)) return;
+    if (POSTS[post]?.kind === 'gate' && gateOpen(post)) return;
     openPost(post);
   }
 }
@@ -1736,7 +1759,7 @@ function drawObject(c, x, y, px, py, t) {
 
 function drawPost(postId, c, x, y, px, py, t) {
   const post = POSTS[postId];
-  const solved = mySolved().has(postId);
+  const solved = mySolved().has(postId) || (post.kind === 'gate' && nightStarted());
   if (post.kind === 'station') {
     ctx.fillStyle = 'rgba(0,0,0,.22)'; roundRect(px + 5, py + 9, 30, 24, 5); ctx.fill();
     ctx.fillStyle = '#6e4428'; roundRect(px + 1, py + 6, 30, 24, 5); ctx.fill();
@@ -2880,7 +2903,7 @@ function spatialAudio() {
   }
 }
 try { if (new URLSearchParams(location.search).get('debug') === 'lyd') window.__lydDebug = {}; } catch {}
-try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); } }; } catch {}
+try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); }, solid: (x, y) => solidTile(x, y), nightMusic: () => (MUSIC.night ? { playing: !MUSIC.night.paused, src: MUSIC.night.src.split('/').pop() } : null) }; } catch {}
 
 // kaldes ved første tryk/tast (browsere kræver det, før lyd må spille)
 // Mobil-browsere (især iPhone/Safari) tillader kun lyd, der startes fra et tryk. Derfor:
@@ -2919,6 +2942,8 @@ function gestureUnlock() {
     f.play().then(() => { f._unlocked = true; if (!f._live) { f.pause(); f.currentTime = 0; } }).catch(() => {});
   }
   if (f && f._live && f.paused && !MUSIC.muted) f.play().catch(() => {});
+  const n = MUSIC.night;
+  if (n && n._live && n.paused && !MUSIC.muted) n.play().then(() => { n._pending = false; }).catch(() => {});
 }
 addEventListener('pointerdown', gestureUnlock);
 addEventListener('keydown', gestureUnlock);
@@ -2926,8 +2951,8 @@ addEventListener('keydown', gestureUnlock);
 function resumeAfterHidden() {
   if (document.hidden || MUSIC.muted) return;
   if (AC && AC.state !== 'running') AC.resume().catch(() => {});
-  for (const a of [MUSIC.bg, MUSIC.fin]) {
-    if (!a || a._stopping || (a === MUSIC.fin && !a._live) || !a.paused) continue;
+  for (const a of [MUSIC.bg, MUSIC.fin, MUSIC.night]) {
+    if (!a || a._stopping || ((a === MUSIC.fin || a === MUSIC.night) && !a._live) || !a.paused) continue;
     a.play().catch(() => { a._pending = true; soundHintShown = false; soundHint(); });
   }
   const v = MUSIC.video;
@@ -2958,14 +2983,14 @@ function startFinaleTrack() {
 function toggleMute() {
   MUSIC.muted = !MUSIC.muted;
   try { localStorage.setItem('festival:muted', MUSIC.muted ? '1' : '0'); } catch {}
-  for (const a of [MUSIC.bg, MUSIC.fin]) if (a) a.muted = MUSIC.muted;
+  for (const a of [MUSIC.bg, MUSIC.fin, MUSIC.night]) if (a) a.muted = MUSIC.muted;
   if (MUSIC.video?.type === 'file') MUSIC.video.el.muted = MUSIC.muted;
   if (MUSIC.video?.type === 'youtube') {
     try { MUSIC.video.el.contentWindow.postMessage(JSON.stringify({ event: 'command', func: MUSIC.muted ? 'mute' : 'unMute', args: [] }), '*'); } catch {}
   }
   if (AC && MASTER) MASTER.gain.value = MUSIC.muted ? 0 : 1;
   updateMuteButtons();
-  if (!MUSIC.muted) unlockMusic();
+  if (!MUSIC.muted) { unlockMusic(); if (isNight()) nightMusicStart(); }
 }
 function updateMuteButtons() {
   for (const id of ['muteBtn', 'povMute']) { const b = $(id); if (b) { b.textContent = MUSIC.muted ? '🔇' : '🔊'; b.title = MUSIC.muted ? 'Slå lyd til' : 'Slå lyd fra'; } }

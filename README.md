@@ -84,7 +84,8 @@ Overnatningen er et efterspil til finalen:
 1. Når bandet eller finalevideoen har spillet i `stay.tiredAfterSeconds` sekunder (standard **120**), dæmpes
    scenen: *"🥱 Puha… sikke en fest! Du er godt træt nu…"*. Musikken toner ud, og man står igen på kortet,
    som nu ligger i mørke. Man har en lygte omkring sig, lanternerne ved teltene lyser, der er ildfluer og
-   fårekyllinger, og man går lidt langsommere og gaber en gang imellem 🥱.
+   fårekyllinger (eller jeres egen `music.night`), og man går lidt langsommere og gaber en gang imellem 🥱.
+   Alle bomme står åbne om natten, så alle kan nå campingpladsen og feriebyen, uanset hvor de startede.
    Tiden måles på hver enkelt enhed fra det øjeblik, showet starter der.
 2. En gul pil viser vej ned til skiltet 🏕️ ved campingpladsen: *"Kan du lide at sove i telt?"*
    - **Ja:** man finder en ledig plads på campingpladsen og trykker **⛺**. Teltet slås op i ens egen farve, og
@@ -178,7 +179,9 @@ afsnit pr. emne:
     "backgroundVolume": 0.35,
     "finale": "media/jeres-finale.mp3",
     "finaleVolume": 0.8,
-    "finaleVideo": null
+    "finaleVideo": null,
+    "night": "media/jeres-natmusik.mp3",
+    "nightVolume": 0.4
   },
   "band": {
     "members": [
@@ -202,7 +205,9 @@ afsnit pr. emne:
 - **Hemmeligt indtil finalen:** navn, undertitel, dato, sted og hovednavne vises først, når hele holdet står foran
   scenen. Skriv ikke hovednavnene i `lineup`.
 - **Musik:** Læg jeres filer i `media/`, og skriv stien i `music`. `background` looper under hele spillet og tones ud,
-  når lyset dæmpes i finalen. `finale` looper, når bandet går på scenen. Et fuldt `https://`-link virker også.
+  når lyset dæmpes i finalen. `finale` looper, når bandet går på scenen. `night` looper om natten efter koncerten
+  (fra man bliver træt, til solen står op) med `nightVolume` (standard 0,4). Uden `night` bruges syntetiske
+  fårekyllinger. Et fuldt `https://`-link virker også.
   Sæt et felt til `null` for at slå det fra.
   **Lyden kommer fra scenen:** Musikken under spillet lyder, som om den spiller fra hovedscenen. Den bliver
   højere og klarere, jo tættere man kommer, og svagere og mere dump langt væk (ned til 3 % i det fjerneste hjørne). Retningen høres
