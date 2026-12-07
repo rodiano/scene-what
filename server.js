@@ -138,6 +138,7 @@ function publicPlayer(p) {
     solved: [...p.solved],
     atStage: atStage(p),
     admin: !!p.admin,
+    sleep: p.sleep || null, // natten efter koncerten: { w: 'tent'|'house', x, y }
   };
 }
 
@@ -721,10 +722,21 @@ const server = http.createServer(async (req, res) => {
 
       case 'emote': { // emoji-reaktion over hovedet (højst én i sekundet)
         const e = String(body.e || '');
-        if (!['👋', '💃', '🎉', '❤️', '😂', '🤘', '👍', '🙌'].includes(e)) return json(res, 400, { error: 'Ukendt reaktion' });
+        if (!['👋', '💃', '🎉', '❤️', '😂', '🤘', '👍', '🙌', '🥱', '😴'].includes(e)) return json(res, 400, { error: 'Ukendt reaktion' });
         if (now() - (p.lastEmote || 0) < 900) return json(res, 429, { error: 'Lige et øjeblik' });
         p.lastEmote = now();
         broadcast(s, 'emote', { pid: p.id, e });
+        return json(res, 200, { ok: true });
+      }
+      case 'sleep': { // natten efter koncerten: man går i seng i sit telt eller i sommerhuset (where: null = står op igen)
+        const w = body.where;
+        if (w === null || w === undefined || w === '') p.sleep = null;
+        else if (w === 'tent' || w === 'house') {
+          const x = Number(body.x), y = Number(body.y);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return json(res, 400, { error: 'Ugyldig plads' });
+          p.sleep = { w, x: Math.round(Math.max(0, Math.min(60, x)) * 100) / 100, y: Math.round(Math.max(0, Math.min(60, y)) * 100) / 100 };
+        } else return json(res, 400, { error: 'Ukendt sted' });
+        s.dirty = true;
         return json(res, 200, { ok: true });
       }
       case 'chat': {

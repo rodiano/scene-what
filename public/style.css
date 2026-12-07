@@ -450,3 +450,46 @@ label input { margin-top: 6px; font-weight: 400; }
 .cropper .row { justify-content: center; margin-top: 6px; }
 .missing-list { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .missing-list li { background: #fff3d6; border-radius: 10px; padding: 4px 10px; font-size: 14px; }
+
+/* ---- Natten efter koncerten ---- */
+.pov.fadeout { transition: opacity 2s; opacity: 0; }
+.pov-caption.tired { font-size: clamp(20px, 4.6vmin, 38px); animation: yawnIn 1.2s ease-out both; }
+@keyframes yawnIn { from { opacity: 0; transform: translate(-50%, -40%) scale(0.9); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+.night-intro { text-align: center; }
+.night-intro .btn { margin-top: 12px; width: 100%; }
+.night-yawn { font-size: 64px; line-height: 1; animation: yawn 2.6s ease-in-out infinite; }
+@keyframes yawn { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.15) rotate(-6deg); } 60% { transform: scale(1.12) rotate(4deg); } }
+.night { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); overflow: hidden; color: #fff;
+  background: radial-gradient(ellipse at 50% 120%, #2a2160 0%, #120d33 55%, #05041a 100%); transition: background 2.5s; animation: nightIn 1.6s ease-out both; }
+.night.hidden { display: none; }
+@keyframes nightIn { from { opacity: 0; } to { opacity: 1; } }
+.night-sky { position: absolute; inset: 0; pointer-events: none;
+  background-image: radial-gradient(1.5px 1.5px at 12% 18%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 27% 8%, #fff 50%, transparent 51%), radial-gradient(1.5px 1.5px at 44% 26%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 63% 12%, #fff 50%, transparent 51%), radial-gradient(2px 2px at 78% 30%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 90% 9%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 8% 42%, #fff 50%, transparent 51%), radial-gradient(1.5px 1.5px at 35% 48%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 70% 52%, #fff 50%, transparent 51%), radial-gradient(1.5px 1.5px at 94% 44%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 55% 40%, #fff 50%, transparent 51%), radial-gradient(1px 1px at 20% 62%, #fff 50%, transparent 51%);
+  animation: twinkle 4s ease-in-out infinite alternate; transition: opacity 2.5s; }
+@keyframes twinkle { from { opacity: 0.55; } to { opacity: 1; } }
+.night .moon, .night .sun { position: absolute; border-radius: 50%; transition: transform 3s ease-in-out, opacity 2.5s; }
+.night .moon { right: 12%; top: 9%; width: 70px; height: 70px; background: #fdf3c8; box-shadow: 0 0 40px 10px rgba(253, 243, 200, 0.35), inset -14px -6px 0 0 #e8dca6; }
+.night .sun { left: 18%; bottom: -160px; width: 150px; height: 150px; margin-left: -75px; background: radial-gradient(circle, #fff6c8 0%, #ffd36b 45%, #ff9f43 100%); box-shadow: 0 0 80px 30px rgba(255, 190, 90, 0.55); opacity: 0; }
+.night.morning { background: linear-gradient(#7ec8f0 0%, #ffd9a0 60%, #ffb07a 100%); color: #3a2410; }
+.night.morning .night-sky { opacity: 0; animation: none; }
+.night.morning .moon { transform: translateY(-200px); opacity: 0; }
+.night.morning .sun { opacity: 1; transform: translateY(calc(-100vh + 170px)); }
+.night-card { position: relative; width: min(440px, 100%); max-height: 100%; overflow-y: auto; text-align: center; background: rgba(20, 14, 52, 0.72); border: 1px solid rgba(255,255,255,0.18); border-radius: 22px; padding: 22px 18px 18px; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); box-shadow: 0 20px 60px rgba(0,0,0,0.45); }
+.night.morning .night-card { background: rgba(255, 250, 238, 0.9); border-color: rgba(120, 70, 20, 0.2); }
+.night-card h2 { margin: 6px 0 8px; font-size: 28px; }
+.night-card p { margin: 0 0 12px; line-height: 1.45; }
+.night-card .muted { color: inherit; opacity: 0.75; }
+.night-meta { display: inline-block; margin-top: 8px; font-size: 17px; }
+.night-emoji { font-size: 58px; line-height: 1; animation: yawn 3.4s ease-in-out infinite; }
+.night-team { display: grid; gap: 6px; margin: 10px 0 14px; text-align: left; }
+.nt { display: grid; grid-template-columns: 38px 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 6px 10px; border-radius: 12px; background: rgba(255,255,255,0.08); }
+.night.morning .nt { background: rgba(120, 70, 20, 0.08); }
+.nt .nt-av { grid-row: span 2; width: 36px; height: 36px; border-radius: 50%; border: 3px solid; display: flex; align-items: center; justify-content: center; font-size: 20px; overflow: hidden; background: #fff; }
+.nt .nt-av img { width: 100%; height: 100%; object-fit: cover; }
+.nt small { opacity: 0.8; }
+.nt.zz .nt-av { filter: saturate(0.7) brightness(0.9); }
+.night-buttons { justify-content: center; flex-wrap: wrap; gap: 8px; }
+
+.night-guide { position: absolute; left: 0; top: 0; z-index: 4; width: 0; height: 0; pointer-events: none; }
+.night-guide .ng-emoji { position: absolute; left: -21px; top: -21px; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,214,102,0.96); display: flex; align-items: center; justify-content: center; font-size: 20px; box-shadow: 0 4px 14px rgba(0,0,0,0.4); animation: pulse 1.2s infinite; }
+.night-guide .ng-arrow { position: absolute; left: -10px; top: -12px; width: 20px; height: 24px; display: flex; align-items: center; justify-content: center; color: #ffd666; font-size: 22px; transform-origin: 10px 12px; text-shadow: 0 2px 6px rgba(0,0,0,0.6); }

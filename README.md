@@ -77,18 +77,35 @@ medspillere. Det huskes på enheden til næste gang, og man kan fjerne det igen.
   lyskæderne gløder. Finalen foregår om aftenen.
 - **Detaljer:** musiknoder fra teltscenen, grillrøg fra madboden, sommerfugle og støv under fødderne.
 
-## Feriebyen (sidespor ved campingpladsen)
+## Natten efter koncerten (overnatning)
 
-Ved stien på campingpladsen står et skilt 🏕️, der spørger: *"Kan du lide at sove i telt?"*
-- **Ja:** en sjov besked – man bliver på campingpladsen.
-- **Nej:** stien bygges ud flise for flise mod vest, en låge i hækken åbner sig, og man kan gå ind i en lille
-  ferieby med huse og en dam. Forrest ligger **sommerhuset** med lys i vinduerne. Går man hen til døren, vises et
-  billede af overnatningsstedet med en tekst, og man kan vælge **"🛏️ Overnat her"**. Holdet får det at vide i chatten.
+Overnatningen er et efterspil til finalen:
 
-Feriebyen er et sidespor og påvirker ikke opgaverne eller finalen. Indstilles i `config/festival.json` under `stay`:
+1. Når bandet eller finalevideoen har spillet i `stay.tiredAfterSeconds` sekunder (standard **120**), dæmpes
+   scenen: *"🥱 Puha… sikke en fest! Du er godt træt nu…"*. Musikken toner ud, og man står igen på kortet,
+   som nu ligger i mørke. Man har en lygte omkring sig, lanternerne ved teltene lyser, der er ildfluer og
+   fårekyllinger, og man går lidt langsommere og gaber en gang imellem 🥱.
+   Tiden måles på hver enkelt enhed fra det øjeblik, showet starter der.
+2. En gul pil viser vej ned til skiltet 🏕️ ved campingpladsen: *"Kan du lide at sove i telt?"*
+   - **Ja:** man finder en ledig plads på campingpladsen og trykker **⛺**. Teltet slås op i ens egen farve, og
+     man falder i søvn. Holdet kan se teltet med "z z z" over.
+   - **Nej:** stien til feriebyen bygges ud flise for flise mod vest, og lågen i hækken åbner sig. Ved døren til
+     **sommerhuset** vises et billede og en tekst, og man vælger **"🛏️ Overnat her"**.
+3. Mens man sover, vises en **Godnat**-skærm med måne og stjerner og en liste over, hvem der sover hvor, og hvem
+   der stadig leder. Man kan stå op igen med 🔦.
+4. Når **hele holdet** sover, står solen op: **☀️ Godmorgen!** med festivalens navn, dato og sted.
+
+Før koncerten svarer skiltet kun *"🌙 Overnatning? Det finder du ud af, når koncerten er slut!"*, og stien til
+feriebyen er lukket. Admin kan prøve natten med det samme med **🌙 Spring frem til natten** i 🛠️-menuen.
+Det gælder kun på den enhed, man trykker på.
+
+Indstilles i `config/festival.json` under `stay` (alle felter er valgfrie):
 
 | Felt | Betydning |
 |---|---|
+| `tiredAfterSeconds` | Sekunder, showet kører, før man bliver træt (standard 120, mindst 5). |
+| `tiredTitle`, `tiredText`, `tiredCaption` | Overskrift og tekst, når natten falder på, og teksten over scenen. |
+| `morningText` | Teksten på "Godmorgen"-skærmen. |
 | `question`, `yes`, `no` | Spørgsmålet ved skiltet og svarene på ja/nej. |
 | `title`, `text`, `button` | Overskrift, beskrivelse og knaptekst ved sommerhuset. |
 | `image` | Billede af overnatningsstedet, fx `media/sommerhus.jpg` (læg filen i `media/`) eller et `https://`-link. `null` = en tegnet pladsholder. Billedet vises i 16:10 og beskæres i kanterne. |
@@ -172,7 +189,7 @@ afsnit pr. emne:
     ],
     "image": null
   },
-  "stay": { "…": "se Feriebyen" },
+  "stay": { "tiredAfterSeconds": 120, "…": "se Natten efter koncerten" },
   "gift": { "…": "se Julegaven" },
   "adminKey": "hemmelig-nøgle"
 }
