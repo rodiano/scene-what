@@ -6,9 +6,16 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node tools/check-map.js"
+    "check": "node tools/check-map.js",
+    "build:babylon": "esbuild tools/babylon-entry.js --bundle --minify --format=iife --global-name=BABYLON --legal-comments=eof --outfile=public/vendor/babylon-lite.js"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "license": "UNLICENSED",
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "@babylonjs/core": "9.37.1",
+    "esbuild": "0.28.2"
+  }
 }

@@ -63,6 +63,31 @@ medspillere. Det huskes på enheden til næste gang, og man kan fjerne det igen.
   skygge. Ens egen figur har en lysende ring om fødderne.
 - Over hele billedet ligger sollys, dis mod "horisonten" og en let vignet.
 
+## Ægte 3D (prøveversion, Babylon.js)
+
+Ud over 2,5D-looket kan spillet køre i rigtig 3D med [Babylon.js](https://www.babylonjs.com/). Det er en
+prøveversion: 2D-versionen er stadig standard, og alt andet (poster, spørgsmål, hold, finale, natten) er det samme.
+
+- **Slå til:** tilføj `?3d=1` til adressen, fx `https://rodiano.github.io/scene-what/?3d=1`, eller sæt flueben i
+  hold-vinduet (👥 → "Ægte 3D"). Valget huskes på enheden. **Slå fra:** `?3d=0` eller fjern fluebenet.
+- 3D-motoren (ca. 1,8 MB, ca. 420 KB pakket) hentes kun, når 3D er slået til. Kan enheden ikke vise 3D (WebGL), eller
+  fejler indlæsningen, kører spillet videre i 2D.
+- Kameraet følger ens figur skråt bagfra. Man går med joystick/piletaster som før, og man trykker på poster for at
+  åbne dem. Tågen, bommene, standene, scenen, lysguirlanderne, sommerhuset og natten (lygte, mørke, pil mod
+  overnatningsstedet) findes også i 3D.
+- På telefoner sænkes opløsningen lidt, så det kører glat.
+
+**For udviklere:** 3D-laget ligger i `public/game3d.js`. Motoren er en udtyndet Babylon-pakke i
+`public/vendor/babylon-lite.js`, bygget fra `tools/babylon-entry.js`. Skal den bygges om (fx ny Babylon-version):
+
+```bash
+npm install
+```
+
+```bash
+npm run build:babylon
+```
+
 ## Liv på festivalen
 
 - **Festivalgæster:** ca. 30 gæster går rundt på festivalpladsen, campingpladsen, parkeringen, busstoppet og ved
@@ -377,5 +402,6 @@ og `public/vendor/qrcode.js` (qrcode-generator 1.4.4) er alle under MIT-licens.
 
 - `server.js`: Node `http`, real-time via Server-Sent Events og POST-kald. Ingen afhængigheder.
 - `public/game.js`: Canvas-rendering, tåge (fog of war), touch-joystick, modaler og lyd via WebAudio.
+- `public/game3d.js`: 3D-visning med Babylon.js (`?3d=1`). Spillets logik bliver i `game.js`; 3D-laget tegner kun.
 - Spillerens fremskridt holdes på serveren. Genindlæser man siden, fortsætter man, hvor man slap
   (gemt pr. fane).

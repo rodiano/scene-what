@@ -96,6 +96,14 @@ const G = {
   es: null,
 };
 const mySolved = () => new Set(G.players.get(G.pid)?.solved || []);
+// Ægte 3D (prøveversion): ?3d=1 slår til, ?3d=0 slår fra – se start3D()
+const USE3D = (() => {
+  let q = null;
+  try { q = new URLSearchParams(location.search).get('3d'); } catch {}
+  try { if (q !== null) localStorage.setItem('festival:3d', q === '0' ? '0' : '1'); return localStorage.getItem('festival:3d') === '1'; }
+  catch { return q === '1'; }
+})();
+let G3D = null;
 
 // ====================================================================
 // Profilbilleder (selfie-avatar)
@@ -333,6 +341,7 @@ function startGame(code, creds) {
   applyTilt();
   resize();
   connect();
+  if (USE3D) start3D();
   requestAnimationFrame(loop);
   setTimeout(() => { $('controlsHint').style.opacity = '0'; }, 9000);
 }
@@ -1162,8 +1171,9 @@ function drawNightGuide(w, h, t) {
   if (!tg || anyModalOpen()) { el.hidden = true; return; }
   const { scale } = view;
   const sx = (tg.x - cam.x) * TILE * scale + w / 2, sy = (tg.y - cam.y) * TILE * scale + h / 2;
-  const c = canvasToClient(sx, sy);
+  const c = G3D ? G3D.project(tg.x, tg.y, 1.9) : canvasToClient(sx, sy);
   const vw = innerWidth, vh = innerHeight;
+  if (G3D && c && c.x > 30 && c.x < vw - 30 && c.y > 100 && c.y < vh - 80) { el.hidden = true; return; } // 3D-pilen svæver over målet
   if (c && c.x > 30 && c.x < vw - 30 && c.y > 100 && c.y < vh - 80) {
     el.hidden = true;
     const bob = Math.sin(t / 220) * 5;
@@ -1417,7 +1427,7 @@ canvas.addEventListener('pointercancel', endJoy);
 // ---- 3D-kamera: hele banen vippes bagover med perspektiv (CSS 3D, udføres af grafikkortet) ----
 const TILT_KEY = 'festival:tilt';
 function tiltOn() { try { return localStorage.getItem(TILT_KEY) !== '0'; } catch { return true; } }
-function applyTilt() { canvas.classList.toggle('tilt', tiltOn()); const cb = $('tiltToggle'); if (cb) cb.checked = tiltOn(); atmoCache = null; resize(); }
+function applyTilt() { canvas.classList.toggle('tilt', tiltOn() && !G3D && !USE3D); const cb = $('tiltToggle'); if (cb) cb.checked = tiltOn(); atmoCache = null; resize(); }
 // Fra skærmkoordinat til punkt på det (vippede) lærred: løs perspektiv-afbildningen for planet z = 0
 function clientToCanvas(cx, cy) {
   if (!canvas.classList.contains('tilt')) return { x: cx, y: cy };
@@ -1436,8 +1446,9 @@ function screenToWorld(cx, cy) {
   return { x: (cx - view.w / 2) / view.scale / TILE + cam.x, y: (cy - view.h / 2) / view.scale / TILE + cam.y };
 }
 function handleTap(cx, cy) {
-  const c = clientToCanvas(cx, cy);
-  const w = screenToWorld(c.x, c.y);
+  let w;
+  if (G3D) { w = G3D.pickTile(cx, cy); if (!w) return; }
+  else { const c = clientToCanvas(cx, cy); w = screenToWorld(c.x, c.y); }
   const tx = Math.floor(w.x), ty = Math.floor(w.y);
   const post = interactivePostAt(tx, ty);
   if (!post) { if (pitchSpot() && Math.hypot(w.x - G.me.x, w.y - G.me.y) < 1.6) pitchTent(); return; }
@@ -1626,6 +1637,7 @@ function resize() {
   canvas.height = Math.round(view.h * view.dpr);
   // Vis ca. 11-13 felter på den korteste led
   view.scale = Math.max(0.9, Math.min(2.4, Math.min(view.w, view.h) / (TILE * 11)));
+  if (G3D) G3D.resize();
 }
 addEventListener('resize', resize);
 
@@ -2220,6 +2232,7 @@ function loop(t) {
 }
 
 function render(t, dt) {
+  if (G3D) { render3D(t, dt); return; }
   const { w, h, dpr, scale } = view;
   if (G.me) {
     // blødt kamera, der følger spilleren
@@ -2331,6 +2344,96 @@ function render(t, dt) {
   }
   drawNightGuide(w, h, t);
 }
+
+// ====================================================================
+// Ægte 3D med Babylon.js (prøveversion): ?3d=1 slår til, ?3d=0 slår fra
+// Selve tegningen ligger i game3d.js. Her hentes den, og den får spillets tilstand.
+// Det almindelige 2D-lærred ligger gennemsigtigt ovenpå og tager imod tryk og viser pile.
+// ====================================================================
+function loadScript(src) {
+  return new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('kunne ikke hente ' + src)); document.head.appendChild(el); });
+}
+async function load3D() {
+  if (!window.BABYLON && window.__loadBabylon) window.__loadBabylon(); // artifact-versionen har den indbygget
+  const base = window.__PAGES__ ? '' : '/';
+  if (!window.BABYLON) await loadScript(base + 'vendor/babylon-lite.js');
+  if (!window.Festival3D) await loadScript(base + 'game3d.js');
+}
+async function start3D() {
+  if (G3D) return;
+  try {
+    toast('🧊 Henter 3D…', 2500);
+    await load3D();
+    if (!window.Festival3D.supported()) throw new Error('denne enhed kan ikke vise 3D (WebGL)');
+    const c3 = $('canvas3d'); c3.hidden = false;
+    G3D = window.Festival3D.create({
+      BABYLON: window.BABYLON, canvas: c3, bunting: BUNTING,
+      world: { MAP, W, H, POSTS, LEGEND, STAGE, VILLAGE },
+      hooks: {
+        me: () => G.me, meId: () => G.pid,
+        players: () => [...G.players.values()].map((p) => {
+          const em = G.emotes?.get(p.id);
+          return { ...p, dance: (em && em.until > performance.now() && ['💃', '🎉', '🤘', '🙌'].includes(em.e)) || nearMusic(p.rx, p.ry) };
+        }),
+        npcs: () => (G.npcs || []).map((n) => ({ ...n, dance: n.dance || nearMusic(n.x, n.y) })),
+        photo: (id) => photoOf(id),
+        emote: (id) => { const em = G.emotes?.get(id); return em && em.until > performance.now() ? em : null; },
+        explored: () => G.explored,
+        stageOpen: () => mySolved().has('finale') || !!G.finale,
+        villageOpen: () => villageOpen(), villageHidden: (x, y, t) => villageHidden(x, y, t), villageAnimating: () => VREV.start !== null,
+        night: () => NIGHT.stage, sleepWhere: () => NIGHT.where, mySleep: () => NIGHT.stage === 'asleep',
+        dusk: () => duskLevel(),
+        concert: () => !!G.finale && !nightStarted(),
+        gateOpen: (k) => gateOpen(k),
+        stationDone: (k) => (teamMode() ? teamStationSet().has(k) : mySolved().has(k)),
+        guide: () => nightTarget(),
+      },
+    });
+    canvas.classList.add('overlay3d');
+    applyTilt();
+    resize();
+  } catch (e) {
+    console.error(e);
+    G3D = null; $('canvas3d').hidden = true; canvas.classList.remove('overlay3d');
+    toast(`🧊 3D kunne ikke starte (${esc(e.message || e)}) – spiller videre i 2D`, 5000);
+  }
+}
+function render3D(t, dt) {
+  // samme sideeffekter som 2D-tegningen
+  const stageOpen = mySolved().has('finale') || !!G.finale;
+  if (stageOpen && !G.stageRevealed) {
+    G.stageRevealed = true;
+    for (let y = STAGE.y; y < STAGE.y + STAGE.h; y++) for (let x = STAGE.x; x < STAGE.x + STAGE.w; x++) G.explored[y * W + x] = 1;
+  }
+  if (VREV.start !== null && Math.ceil(VILLAGE.pathFromX - (t - VREV.start) / 70) < VILLAGE.pathToX - 1) VREV.start = null;
+  confetti.length = 0; notes.length = 0;
+  G3D.frame(t, dt);
+  // gennemsigtigt lag ovenpå: pile mod medspillere uden for skærmen og natpilen
+  const { w, h, dpr } = view;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  for (const p of G.players.values()) {
+    if (p.id === G.pid || !p.online || p.sleep || !G.me) continue;
+    const c = G3D.project(p.rx, p.ry, 0.8);
+    if (c && c.x > 0 && c.x < w && c.y > 60 && c.y < h) continue;
+    const ang = c ? Math.atan2(c.y - h / 2, c.x - w / 2) : Math.atan2(p.ry - G.me.y, p.rx - G.me.x);
+    const m = 28;
+    const ex = Math.max(m, Math.min(w - m, w / 2 + Math.cos(ang) * w)), ey = Math.max(m + 70, Math.min(h - m - 40, h / 2 + Math.sin(ang) * h));
+    ctx.fillStyle = p.color; ctx.globalAlpha = 0.85;
+    ctx.beginPath(); ctx.arc(ex, ey, 15, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+    drawHead(p, ex, ey, 11);
+    ctx.save(); ctx.translate(ex, ey); ctx.rotate(ang); ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(14, -6); ctx.lineTo(14, 6); ctx.fill(); ctx.restore();
+  }
+  drawNightGuide(w, h, t);
+}
+$('toggle3d').checked = USE3D;
+$('toggle3d').onchange = () => {
+  try { localStorage.setItem('festival:3d', $('toggle3d').checked ? '1' : '0'); } catch {}
+  const u = new URL(location.href); u.searchParams.delete('3d');
+  location.href = u.toString();
+};
+if (USE3D) { const tr = $('tiltToggle')?.closest('label'); if (tr) tr.hidden = true; }
 
 // ====================================================================
 // Finale
@@ -2916,7 +3019,7 @@ function spatialAudio() {
   }
 }
 try { if (new URLSearchParams(location.search).get('debug') === 'lyd') window.__lydDebug = {}; } catch {}
-try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); }, solid: (x, y) => solidTile(x, y), nightMusic: () => (MUSIC.night ? { playing: !MUSIC.night.paused, src: MUSIC.night.src.split('/').pop() } : null) }; } catch {}
+try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); }, solid: (x, y) => solidTile(x, y), g3d: () => G3D, nightMusic: () => (MUSIC.night ? { playing: !MUSIC.night.paused, src: MUSIC.night.src.split('/').pop() } : null) }; } catch {}
 
 // kaldes ved første tryk/tast (browsere kræver det, før lyd må spille)
 // Mobil-browsere (især iPhone/Safari) tillader kun lyd, der startes fra et tryk. Derfor:

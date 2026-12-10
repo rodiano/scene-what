@@ -98,6 +98,7 @@
 
   <!-- SPIL -->
   <section id="game" class="screen">
+    <canvas id="canvas3d" hidden></canvas>
     <canvas id="canvas"></canvas>
 
     <div id="hudTop">
@@ -158,6 +159,7 @@
       <h3>👥 Dit hold</h3>
       <p id="preloadText" class="muted" hidden></p>
       <label class="toggle-row"><input type="checkbox" id="tiltToggle" checked /> 🎥 3D-kamera (vippet perspektiv)</label>
+      <label class="toggle-row"><input type="checkbox" id="toggle3d" /> 🧊 Ægte 3D (prøveversion – siden genindlæses)</label>
       <div id="teamList"></div>
       <div class="share-box">
         <div id="teamQr" class="qr" hidden></div>

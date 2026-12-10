@@ -72,6 +72,9 @@ js_json = lambda o: json.dumps(o, ensure_ascii=False).replace('<', '\\u003c')
 fest_art = dict(fest)
 fest_art['music'] = {'background': None, 'finale': None, 'finaleVideo': None, 'noVideoProbe': True}
 fest_art['band'] = {**(fest.get('band') or {}), 'image': None}
+# 3D-motoren (Babylon.js, bygget med `npm run build:babylon`) og 3D-laget til spillet
+src3d = (R/'public/vendor/babylon-lite.js').read_text() + '\n' + (R/'public/game3d.js').read_text()
+assert '</script' not in src3d.lower() and '<!--' not in src3d
 out = f"""<title>Festivalspillet</title>
 <script>window.__NO_LINK__ = true;</script>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -86,6 +89,13 @@ out = f"""<title>Festivalspillet</title>
 {css}
 </style>
 {body}
+<script type="text/plain" id="src3d">
+{src3d}
+</script>
+<script>
+// 3D (?3d=1) ligger som tekst i siden og køres først, når nogen slår 3D til
+window.__loadBabylon = () => {{ const t = document.getElementById('src3d'); if (!t) return; const sc = document.createElement('script'); sc.textContent = t.textContent; document.head.appendChild(sc); t.remove(); }};
+</script>
 <script>
 {{
 const FESTIVAL_DATA = {js_json(fest_art)};
@@ -154,6 +164,10 @@ if len(sys.argv) >= 3 and sys.argv[1] == '--pages':
     (site/'index.html').write_text(doc)
     shutil.copy(R/'artifact/vendor/peerjs.min.js', site/'peerjs.min.js')
     shutil.copy(R/'artifact/vendor/mqtt.min.js', site/'mqtt.min.js')
+    # 3D-versionen (?3d=1) hentes kun, når den slås til
+    (site/'vendor').mkdir(exist_ok=True)
+    shutil.copy(R/'public/vendor/babylon-lite.js', site/'vendor'/'babylon-lite.js')
+    shutil.copy(R/'public/game3d.js', site/'game3d.js')
     # eksterne filer: festival, spørgsmål og medier (musik, billeder)
     (site/'config').mkdir(exist_ok=True)
     for name in ('festival.json', 'questions.json'):
