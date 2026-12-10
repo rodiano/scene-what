@@ -602,6 +602,8 @@ function updateHud() {
   $('teamCount').textContent = G.players.size;
   if (NIGHT.stage === 'asleep' || NIGHT.stage === 'morning') renderNight();
   if (G.poster) $('posterCount').textContent = `${G.poster.revealed}/${G.poster.total}`;
+  // plakaten (🎤) vises først, når finalen er i gang
+  $('posterBtn').classList.toggle('hidden', !(G.finale || G.poster?.final));
   const openHelps = [...G.helps.values()].filter((h) => !h.done && h.pid !== G.pid);
   $('helpBtn').classList.toggle('hidden', openHelps.length === 0);
   $('helpCount').textContent = openHelps.length;
@@ -729,15 +731,9 @@ function posterHtml(p, big = false) {
     ${lineup}
   </div>`;
 }
-let lastRevealed = -1;
 function renderPoster() {
   if (!G.poster) return;
   $('poster').innerHTML = posterHtml(G.poster);
-  if (lastRevealed >= 0 && G.poster.revealed > lastRevealed && !G.finale) {
-    toast(`🎤 Nye bogstaver i kunstnernes navne! <button class="btn small">Se plakaten</button>`, 4500)
-      .querySelector('button').onclick = () => openModal('posterModal');
-  }
-  lastRevealed = G.poster.revealed;
   updateHud();
 }
 
@@ -888,7 +884,7 @@ function villageHidden(x, y, t) {
 // finde et sted at sove – i telt på campingpladsen eller i sommerhuset i feriebyen.
 // Når alle på holdet sover, går solen op, og spillet slutter med "Godmorgen".
 // ====================================================================
-const CAMPING = ZONES.find((z) => z.name === 'Campingpladsen') || { x: 36, y: 27, w: 13, h: 10 };
+const CAMPING = ZONES.find((z) => z.camping) || ZONES[ZONES.length - 1];
 const SIGN_POS = (() => { for (let y = 0; y < H; y++) { const x = MAP[y].indexOf('p'); if (x >= 0) return { x: x + 0.5, y: y + 0.5 }; } return { x: 41.5, y: 30.5 }; })();
 const DOOR_POS = (() => { for (let y = 0; y < H; y++) { const x = MAP[y].indexOf('o'); if (x >= 0) return { x: x + 0.5, y: y + 0.5 }; } return { x: 17.5, y: 30.5 }; })();
 // stage: 'day' → 'tired' (find et sted) → 'pitch' (find en plads til teltet) → 'asleep' → 'morning'
@@ -971,7 +967,7 @@ async function goTired(leftConcert = false) {
   $('qBody').innerHTML = `<div class="night-intro"><div class="night-yawn">🥱</div>
     ${leftConcert ? '<p class="muted">🎶 Du har forladt koncertpladsen – musikken toner ud bag dig.</p>' : ''}
     <p class="qtext">${esc(c.tiredText)}</p>
-    <div class="note">🏕️ Gå ned til skiltet ved campingpladsen i sydøst – pilen viser vejen.</div>
+    <div class="note">🏕️ Gå ned til skiltet på Camp Sydney mod syd – pilen viser vejen.</div>
     <button id="nightGo" class="btn primary big">🔦 Find et sted at sove</button></div>`;
   $('nightGo').onclick = () => { closeModal('qModal'); nightMusicStart(); }; // et tryk: nu må lyden starte (iPhone)
   openModal('qModal');
@@ -1644,12 +1640,27 @@ addEventListener('resize', resize);
 const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) ^ 0x5bf03635; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 const GRASS = ['#5da545', '#62ab4a', '#58a042'];
 
+// Midterstribe på vejene: 'h' (øst-vest) eller 'v' (nord-syd), kun på hver anden flise og ikke i kryds.
+// På en vej, der er to felter bred, tegnes stregen mellem de to vognbaner.
+function laneMark(x, y) {
+  const r = (dx, dy) => tileAt(x + dx, y + dy) === '=';
+  const hRun = r(-1, 0) && r(1, 0), vRun = r(0, -1) && r(0, 1);
+  if (hRun && !vRun) return r(0, 1) || x % 2 ? null : 'h'; // øverste vognbane: stregen tegnes af den nederste
+  if (vRun && !hRun) return r(1, 0) || y % 2 ? null : 'v'; // venstre vognbane: stregen tegnes af den højre
+  return null;
+}
 function drawGround(c, x, y, px, py, t = performance.now()) {
   const s = TILE;
   if ((c === ',' || c === 'v') && villageHidden(x, y, t)) c = '.'; // stien til feriebyen er ikke bygget endnu
   else if (c === 'v') c = ',';
   if (c === ',' || LEGEND[c] && POSTS[LEGEND[c]].kind === 'gate') { ctx.fillStyle = '#dcc394'; ctx.fillRect(px - 0.3, py - 0.3, s + 0.6, s + 0.6); if (hash(x, y) > 0.7) { ctx.fillStyle = '#cdb383'; ctx.fillRect(px + 8, py + 12, 4, 3); } return; }
-  if (c === '=') { ctx.fillStyle = '#55575e'; ctx.fillRect(px - 0.3, py - 0.3, s + 0.6, s + 0.6); if (x % 2 === 0) { ctx.fillStyle = '#e8e2c8'; ctx.fillRect(px + 4, py + 15, 20, 2); } return; }
+  if (c === '=') {
+    ctx.fillStyle = '#55575e'; ctx.fillRect(px - 0.3, py - 0.3, s + 0.6, s + 0.6);
+    const m = laneMark(x, y); ctx.fillStyle = '#e8e2c8';
+    if (m === 'h') ctx.fillRect(px + 4, py + (tileAt(x, y - 1) === '=' ? -1 : 15), 20, 2);
+    else if (m === 'v') ctx.fillRect(px + (tileAt(x - 1, y) === '=' ? -1 : 15), py + 4, 2, 20);
+    return;
+  }
   if (c === ':') { ctx.fillStyle = (x + y) % 2 ? '#7a5c48' : '#836350'; ctx.fillRect(px - 0.3, py - 0.3, s + 0.6, s + 0.6); return; }
   if (c === '~') {
     ctx.fillStyle = '#3d8fd1'; ctx.fillRect(px - 0.3, py - 0.3, s + 0.6, s + 0.6);
@@ -1905,8 +1916,9 @@ function drawHead(p, cx, cy, r, flip = false) {
 // Når kameraet er vippet, rettes figurerne op igen, så de står oprejst (som "billboards")
 const uprightScale = () => (canvas.classList.contains('tilt') ? 1.12 : 1);
 // Er der musik i nærheden? (teltscenen spiller altid; hovedscenen under finalen)
+const TENT_STAGE = (() => { for (let y = 0; y < H; y++) { const x = MAP[y].indexOf('t'); if (x >= 0) return { x: x + 0.5, y: y + 0.5 }; } return { x: -99, y: -99 }; })();
 function nearMusic(x, y) {
-  return Math.hypot(x - 17.5, y - 21.5) < 4.5 || (G.finale && inRect(STAGE, x, y));
+  return Math.hypot(x - TENT_STAGE.x, y - TENT_STAGE.y) < 4.5 || (G.finale && inRect(STAGE, x, y));
 }
 // Fælles figur for spillere og festivalgæster
 function drawFigure(f, t) {
@@ -1983,13 +1995,8 @@ function drawPlayerTag(p, t, isMe) {
 // ====================================================================
 // Liv på festivalen: gæster, flagguirlander, lyskæder, aftenlys og små detaljer
 // ====================================================================
-const NPC_ZONES = [ // { område, antal } – gæster bliver i deres eget område
-  { r: { x: 14, y: 11, w: 22, h: 15 }, n: 13 }, // festivalpladsen
-  { r: { x: 36, y: 27, w: 13, h: 10 }, n: 5 },  // campingpladsen
-  { r: { x: 1, y: 27, w: 13, h: 10 }, n: 3 },   // parkeringen
-  { r: { x: 1, y: 1, w: 12, h: 12 }, n: 3 },    // busstoppet
-  { r: { x: 37, y: 1, w: 12, h: 12 }, n: 3 },   // cykelparkeringen
-];
+// { område, antal } – gæster bliver i deres eget område (antallet står ved områderne i world.js)
+const NPC_ZONES = ZONES.filter((z) => z.npc).map((z) => ({ r: z, n: z.npc }));
 const NPC_LOOKS = ['🙂', '😎', '🤩', '😄', '🥳', '😺', '🐶', '🐵', '🐨', '🦁', '🐰', '🐷'];
 const NPC_COLORS = ['#e76f51', '#2a9d8f', '#e9c46a', '#264653', '#f4a261', '#8ab17d', '#b5838d', '#6d597a', '#457b9d', '#ef476f'];
 function npcWalkable(x, y, zone) {
@@ -2047,7 +2054,7 @@ function duskLevel() {
   return Math.max(0, Math.min(1, r * 0.95));
 }
 // Flagguirlander og lyskæder over festivalpladsen og campingpladsen (fliskoordinater)
-const BUNTING = [[14.2, 12.4, 24, 14.6], [26, 14.6, 35.8, 12.4], [14.2, 20.8, 24, 21.6], [26, 21.6, 35.8, 20.8], [24, 11.2, 24, 21.4], [37.2, 27.6, 48.6, 28.2]];
+const BUNTING = [[14.2, 14.3, 24, 14.9], [26, 14.9, 35.8, 14.3], [14.2, 21.4, 24, 22.1], [26, 22.1, 35.8, 21.4], [24, 13.6, 24, 26.4], [24.3, 28.4, 35.7, 29.2]];
 const FLAG_COLORS = ['#ff4f6d', '#ffd166', '#06d6a0', '#118ab2', '#f78c6b', '#c77dff'];
 function drawBunting(t, dusk) {
   for (const [ax, ay, bx, by] of BUNTING) {
@@ -2238,10 +2245,11 @@ function render(t, dt) {
     // blødt kamera, der følger spilleren
     // under finalen panorerer kameraet op til bandet
     const atShow = G.finale && inRect(STAGE, G.me.x, G.me.y);
-    const tx = atShow ? STAGE.x + STAGE.w / 2 : G.me.x, ty = atShow ? Math.min(G.me.y, 5) : G.me.y;
+    const tx = atShow ? STAGE.x + STAGE.w / 2 : G.me.x, ty = atShow ? Math.min(G.me.y, STAGE.y + 4) : G.me.y;
     const k = cam.init ? Math.min(1, dt * (atShow ? 2 : 8)) : 1;
     cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k; cam.init = true;
   }
+  if (view.overview) { cam.x = W / 2; cam.y = H / 2; view.scale = Math.min(view.w / (W * TILE), view.h / (H * TILE)); } // kun ?debug=1: hele kortet
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#10131c'; ctx.fillRect(0, 0, w, h);
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (w / 2 - cam.x * TILE * scale), dpr * (h / 2 - cam.y * TILE * scale));
@@ -2259,7 +2267,7 @@ function render(t, dt) {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (!hiddenStage(x, y)) drawGround(MAP[y][x], x, y, x * TILE, y * TILE, t);
   if (VREV.start !== null) { // glimmer, mens stien til feriebyen bygges ud
     const x = Math.ceil(VILLAGE.pathFromX - (t - VREV.start) / 70);
-    if (x !== VREV.lastX && x >= VILLAGE.pathToX) { VREV.lastX = x; burst(x + 0.5, 32, 5); }
+    if (x !== VREV.lastX && x >= VILLAGE.pathToX) { VREV.lastX = x; burst(x + 0.5, VILLAGE.pathRows[1], 5); }
     if (x < VILLAGE.pathToX - 1) VREV.start = null;
   }
   if (!stageOpen) drawStageCover(t); // presenningen ses altid – som et mysterium
@@ -2836,6 +2844,7 @@ function startFinale(d) {
     + (P.tagline ? `<div style="font-weight:500;opacity:.85;font-size:.85em;margin-top:.3em">${esc(P.tagline)}</div>` : '');
   $('povTeaser').textContent = d.teaser || 'Aftenens hemmelige hovednavn er…';
   $('povHead').innerHTML = (P.headliners || [P.headliner]).filter(Boolean).map((h) => `<span>${esc(h)}</span>`).join('');
+  $('povLineup').classList.toggle('many', (P.lineup || []).length > 10);
   $('povLineup').innerHTML = (P.lineup || []).map((ch) => `<span>${esc(Array.isArray(ch) ? ch.join('') : ch)}</span>`).join('');
   buildCrowd();
   buildBand();
@@ -2869,7 +2878,7 @@ function startFinale(d) {
   };
   $('povSkip').onclick = () => { POV.run++; showAll(); };
   $('povClose').onclick = () => {
-    $('pov').classList.add('hidden'); POV.active = false; burst(25, 5, 80);
+    $('pov').classList.add('hidden'); POV.active = false; burst(STAGE.x + STAGE.w / 2, STAGE.y + 1, 80);
     if (MUSIC.video) { stopVideo(); startFinaleTrack(); } // tilbage på pladsen: musikken spiller fra scenen
   };
   $('povMute').onclick = toggleMute;
@@ -2914,9 +2923,10 @@ function startFinale(d) {
     POV.lasers = true;
     $('pov').classList.add('cheer');
     povConfetti(220);
-    burst(25, 5, 150);
-    for (const [i, el] of [...document.querySelectorAll('#povLineup span')].entries()) {
-      await sleep(i ? 260 : 1400); if (!alive()) return;
+    burst(STAGE.x + STAGE.w / 2, STAGE.y + 1, 150);
+    const chips = [...document.querySelectorAll('#povLineup span')];
+    for (const [i, el] of chips.entries()) {
+      await sleep(i ? Math.min(260, 4000 / chips.length) : 1400); if (!alive()) return;
       el.classList.add('on');
     }
     // Bandet (eller finalevideoen) går på scenen, og musikken starter
@@ -3019,7 +3029,7 @@ function spatialAudio() {
   }
 }
 try { if (new URLSearchParams(location.search).get('debug') === 'lyd') window.__lydDebug = {}; } catch {}
-try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); }, solid: (x, y) => solidTile(x, y), g3d: () => G3D, nightMusic: () => (MUSIC.night ? { playing: !MUSIC.night.paused, src: MUSIC.night.src.split('/').pop() } : null) }; } catch {}
+try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); }, solid: (x, y) => solidTile(x, y), g3d: () => G3D, overview: () => { G.explored.fill(1); view.overview = true; }, nightMusic: () => (MUSIC.night ? { playing: !MUSIC.night.paused, src: MUSIC.night.src.split('/').pop() } : null) }; } catch {}
 
 // kaldes ved første tryk/tast (browsere kræver det, før lyd må spille)
 // Mobil-browsere (især iPhone/Safari) tillader kun lyd, der startes fra et tryk. Derfor:

@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server.js",
     "check": "node tools/check-map.js",
-    "build:babylon": "esbuild tools/babylon-entry.js --bundle --minify --format=iife --global-name=BABYLON --legal-comments=eof --outfile=public/vendor/babylon-lite.js"
+    "build:babylon": "esbuild tools/babylon-entry.js --bundle --minify --format=iife --global-name=BABYLON --legal-comments=eof --outfile=public/vendor/babylon-lite.js",
+    "lineup": "node tools/hent-lineup.mjs"
   },
   "engines": {
     "node": ">=18"

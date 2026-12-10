@@ -262,6 +262,8 @@ label input { margin-top: 6px; font-weight: 400; }
 .pov-lineup { position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--stageH) + max(5vh, env(safe-area-inset-top)) + 1.5vh); width: min(94vw, 980px); display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; z-index: 4; }
 .pov-lineup span { background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.25); padding: 5px 10px; border-radius: 999px; font-weight: 700; font-size: clamp(12px, 2vmin, 16px); opacity: 0; transform: translateY(20px); transition: opacity 0.5s, transform 0.5s; }
 .pov-lineup span.on { opacity: 1; transform: none; }
+.pov-lineup.many { gap: 4px 6px; }
+.pov-lineup.many span { font-size: clamp(11px, 1.7vmin, 14px); padding: 3px 8px; }
 .pov-crowd { position: absolute; left: 0; right: 0; bottom: 0; height: 30vh; pointer-events: none; }
 .crowd-head { position: absolute; bottom: 0; transform: translateX(-50%); }
 .crowd-head .body { width: 100%; height: 100%; background: #07050d; border-radius: 48% 48% 18% 18% / 60% 60% 18% 18%; position: relative; }

@@ -90,17 +90,18 @@ npm run build:babylon
 
 ## Liv på festivalen
 
-- **Festivalgæster:** ca. 30 gæster går rundt på festivalpladsen, campingpladsen, parkeringen, busstoppet og ved
-  cyklerne. Seks danser foran teltscenen, og tre står i kø ved madboden. De sender af og til en lille reaktion.
+- **Festivalgæster:** ca. 30 gæster går rundt på festivalpladsen, Camp Sydney, Camp Rio, Camp Rom, ved
+  Hovedindgangen, på parkeringen og ved Vig Station. Seks danser foran HeartBeat-teltet, og tre står i kø ved madboden.
+  Antallet pr. område står ved områderne (`npc`) i `public/world.js`. De sender af og til en lille reaktion.
   Gæsterne er kun pynt (de findes hos hver spiller for sig og påvirker ikke spillet).
-- **Dans:** står man stille tæt på teltscenen (eller ved hovedscenen i finalen), danser figuren i takt med armene i
+- **Dans:** står man stille tæt på HeartBeat-teltet (eller ved hovedscenen i finalen), danser figuren i takt med armene i
   vejret.
 - **Reaktioner:** 😀-knappen i topbjælken sender 👋 💃 🎉 ❤️ 😂 🤘 👍 🙌 – holdet ser dem i en boble over ens
   hoved. 💃 🎉 🤘 og 🙌 får figuren til at danse et øjeblik.
 - **Flag og lys:** flagguirlander og lyskæder hænger over festivalpladsen og campingpladsen og svajer i vinden.
 - **Fra eftermiddag til aften:** lyset følger holdets fremskridt – fra eftermiddag over solnedgang til aften, hvor
   lyskæderne gløder. Finalen foregår om aftenen.
-- **Detaljer:** musiknoder fra teltscenen, grillrøg fra madboden, sommerfugle og støv under fødderne.
+- **Detaljer:** musiknoder fra HeartBeat-teltet, grillrøg fra madboden, sommerfugle og støv under fødderne.
 
 ## Natten efter koncerten (overnatning)
 
@@ -139,15 +140,29 @@ Indstilles i `config/festival.json` under `stay` (alle felter er valgfrie):
 | `image` | Billede af overnatningsstedet, fx `media/sommerhus.jpg` (læg filen i `media/`) eller et `https://`-link. `null` = en tegnet pladsholder. Billedet vises i 16:10 og beskæres i kanterne. |
 | `link` | Valgfrit `https://`-link til mere information ("Se mere ↗"). |
 
+## Kortet (inspireret af Vig Festival)
+
+Kortet i `public/world.js` er bygget efter Vig Festivals oversigtskort
+(https://vigfestival.dk/praktisk-info/oversigtskort/):
+
+- **Mod nord** Ravnsbjergvej med **Hovedindgangen**, **mod øst** Holbækvej med **Parkering Holbækvej**,
+  **Indgang Holbækvej** og **Vig Station**.
+- **På pladsen:** **Stor Scene** bag hegnet øverst, **Bodgade** med madboder og barer, **HeartBeat** mod vest,
+  **Viggos Verden** (børneområdet) mod øst og **Hønsegården/Hønsehuset** mod syd.
+- **Campingpladser:** **Camp Rom** og **Camp Rio** mod vest og **Camp Sydney** mod syd, hvor man overnatter i telt.
+  **Feriebyen** med sommerhuset ligger bag hækken vest for Camp Sydney.
+
+Vil I flytte noget, så ret tegnene i `MAP` og kør `npm run check`, som tjekker, at alle veje hænger sammen.
+
 ## Spillets gang
 
 1. **Session:** Én spiller opretter spillet og får en kode på 6 tegn. Kun dem med koden kommer ind.
 2. **Avatar:** Man vælger navn, figur og farve. Spillerne fordeles på 4 startsteder:
-   busstoppet, cykelparkeringen, parkeringspladsen og campingpladsen.
-3. **Ruten:** Hvert startsted har 2 bomme med temaspørgsmål, fx Billetkontrollen,
-   Tasketjekket, Pantstationen og Vandposten.
-4. **Festivalpladsen:** Her ligger 6 stande: madbod, merch, bar, teltscene, info/førstehjælp og
-   toiletkø. Spiller man alene, skal man have `STAMPS_REQUIRED` stempler (standard 3).
+   Hovedindgangen (ved Ravnsbjergvej), Parkering Holbækvej, Vig Station og Camp Rio.
+3. **Ruten:** Hvert startsted har 2 bomme med temaspørgsmål, fx Billetkontrollen og Armbåndspåsætningen,
+   Parkeringsvagten og Tasketjekket ved Holbækvej, Cykelvagten og ReturBoden, Campingvagten og Vandposten.
+4. **Festivalpladsen:** Her ligger 6 stande: Madboden i Bodgade, Vig Festival Merch, MocktailBaren,
+   HeartBeat-teltet, Førstehjælp & info og Toiletkøen. Spiller man alene, skal man have `STAMPS_REQUIRED` stempler (standard 3).
    **Er I flere i spillet**, åbner Scenevagten først, når holdet tilsammen har klaret alle 6 stande
    (det er nok, at én på holdet klarer hver stand). Topbjælken og kortet viser holdets stempler,
    og Scenevagten fortæller, hvilke stande der mangler.
@@ -158,10 +173,9 @@ Indstilles i `config/festival.json` under `stay` (alle felter er valgfrie):
    laser, konfetti, jubel og musik. Holdets figurer står forrest i publikum, set bagfra. Kommer man til
    eller genindlæser under finalen, ser man forløbet én gang i den fane. Man kan springe forløbet over.
 
-**Plakaten (🎤):** Under spillet afslører plakaten kun kunstnerne, bogstav for bogstav. Hver post, som
-nogen på holdet klarer, afslører flere bogstaver. Først kommer forbogstaverne, og højst 80 % afsløres
-før finalen. Festivalens navn, dato, sted og hovednavn sendes slet ikke til browserne, før hele holdet
-står samlet foran scenen.
+**Plakaten (🎤):** Plakaten vises først, når finalen er i gang (knappen 🎤 dukker op, og "Se plakaten" i
+finalen og om natten). Festivalens navn, dato, sted og hovednavn sendes slet ikke til browserne, før hele
+holdet står samlet foran scenen.
 
 **Hjælp:** Ved hvert spørgsmål kan man få 2 hints. Når man har brugt sine hints eller svaret forkert
 2 gange, kan man trykke **Spørg holdet**. Medspillerne får besked og kan sende forslag. Forslagene
@@ -227,7 +241,11 @@ afsnit pr. emne:
 
 - `artists.headliners` er en liste med ét eller flere hemmelige hovednavne. De afsløres i finalen, hvert på sin
   linje. Plakaten viser undervejs kun, hvor mange der er ("2 HEMMELIGE HOVEDNAVNE").
-- `artists.lineup` er listen med de øvrige kunstnere, som afsløres bogstav for bogstav.
+- `artists.lineup` er listen med de øvrige kunstnere. De vises på plakaten og i finalen.
+- **Hent line-up'en fra festivalens hjemmeside:** `npm run lineup` henter kunstnerne fra
+  https://vigfestival.dk/lineup/ og skriver dem i `artists` (kun den blok ændres). Vælg hovednavn med
+  `npm run lineup -- --hovednavn "Scarlet Pleasure"` (kan gentages for flere), ellers beholdes det nuværende.
+  `--vis` viser bare listen uden at gemme, og `--url` henter fra en anden side med samme opbygning.
 - Den ældre, flade struktur (`festivalName`, `headliner`, `lineup` osv. øverst i filen) virker stadig.
 - **Hemmeligt indtil finalen:** navn, undertitel, dato, sted og hovednavne vises først, når hele holdet står foran
   scenen. Skriv ikke hovednavnene i `lineup`.

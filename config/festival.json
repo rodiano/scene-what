@@ -3,7 +3,7 @@
     "Alt indhold i spillet styres fra denne fil, som indlæses, når spillet starter (Pages: ved hver indlæsning af siden. Node: ved start og automatisk ved ændringer).",
     "festival: navn, undertitel (tagline), dato, sted og slutbesked. Navn, undertitel, dato og sted afsløres FØRST i finalen.",
     "artists.headliners: liste med ét eller flere hemmelige hovednavne – afsløres i finalen, hvert på sin linje.",
-    "artists.lineup: liste med de øvrige kunstnere – afsløres bogstav for bogstav undervejs. Skriv ikke hovednavnene her.",
+    "artists.lineup: liste med de øvrige kunstnere – vises på plakaten og i finalen. Skriv ikke hovednavnene her. Kan hentes fra vigfestival.dk med: npm run lineup -- --hovednavn \"Navn\"",
     "game.stampsRequired: antal stempler fra standene, før Scenevagten lukker op, når man spiller alene (1-6). Er I flere, skal holdet tilsammen klare alle 6 stande.",
     "music: stier til mp3/wav i media/ (eller https-links); null slår fra. background = loop under spillet, finale = loop når bandet spiller, night = loop om natten efter koncerten (null = fårekyllinger), finaleVideo = video i stedet for bandet (YouTube-link eller fil; ellers bruges media/finale-video.mp4 hvis den findes). Volume er 0-1.",
     "band: medlemmer (role: guitar/bas/vokal/trommer/keys, name, color) eller image = billede af bandet.",
@@ -22,15 +22,28 @@
   },
   "artists": {
     "headliners": [
-      "SAVEUS"
+      "Scarlet Pleasure"
     ],
     "lineup": [
       "Thomas Helmig",
+      "Ashes of Billy",
+      "DJ SASH!",
+      "Birthe Kjær & Feel good band",
+      "Folkeklubben",
+      "Queen Machine",
+      "Saveus",
+      "Magtens korridorer",
       "Svea S",
-      "Luftens Helte",
+      "Sømændene",
       "TV-2",
       "Dodo & The Dodos",
-      "Scarlet Pleasure"
+      "Luftens Helte",
+      "KEDDE",
+      "KRYD",
+      "Rune Rask",
+      "Johnny Deluxe",
+      "Christopher",
+      "Burhan G"
     ]
   },
   "game": {

@@ -1,4 +1,6 @@
 // Delt verdensdefinition – bruges af både server og browser.
+// Kortet er inspireret af Vig Festivals oversigtskort: Ravnsbjergvej mod nord, Holbækvej mod øst,
+// Stor Scene, Bodgade, HeartBeat, Viggos Verden og Hønsehuset på pladsen, campingpladser mod vest og syd.
 // Kortet kan redigeres direkte. Tegnforklaring:
 //  .  græs          ,  sti            =  vej/asfalt     :  pladsen foran hovedscenen
 //  #  hegn          T  træ            ~  vand           S  scene / højttalertårn
@@ -13,61 +15,64 @@ export const TILE = 32;
 
 export const MAP = [
     "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
-    "T............#:SS:SSSSSSSSSSSSSS:SS:#............T",
-    "T............#:SS:SSSSSSSSSSSSSS:SS:#============T",
-    "T============#:SS:SSSSSSSSSSSSSS:SS:#.....,,.....T",
-    "T.....,,.....#::::::::::::::::::::::#.....,,.....T",
-    "T..BBB,,.....#::::::::::::::::::::::#.....,,.....T",
-    "T.....,,..T..#::::::::::::::::::::::#.RRRR,,RRRR.T",
-    "T.....,,.....#::::::::::::::::::::::#.....,,.....T",
-    "T.T...,,.....#::::::::::::::::::::::#.....,,.....T",
-    "T.....,,.T...#::::::::::::::::::::::#.RRRR,,RRRR.T",
-    "T.....,,...T.###########99###########.....,,.....T",
-    "T..T..,,.....#T.........,,.........T#.....,,.....T",
-    "T.....,,.....#.BBB..BBB.,,.BBB..BBB.#.....,,.....T",
-    "T#####11######.BBB..BBB.,,.BBB..BBB.######55#####T",
-    "T.....,,..T..#..f....m..,,..b....i..#..T..,,.....T",
-    "T.T...,,,,,,,2,,,,,,,,,,,,,,,,,,,,,,6,,,,,,,..T..T",
-    "T..T..,,,,,,,2,,,,,,,,,,,,,,,,,,,,,,6,,,,,,,...T.T",
-    "T............#.BBBBB....,,....BBBBB.#............T",
-    "T#############.BBBBB....,,....BBBBB.#############T",
-    "T............#TBBBBB.T..,,..T.BBBBBT#..T.........T",
-    "T.~~......T..#..,t,.....,,......w...#........~~~.T",
-    "T.~~.........#..........,,..........#........~~~.T",
-    "T.....,,,,,,,4,,,,,,,,,,,,,,,,,,,,,,8,,,,,,,.....T",
-    "T.....,,,,,,,4,,,,,,,,,,,,,,,,,,,,,,8,,,,,,,.....T",
-    "T...T.,,.....#..........,,..........#.....,,.T...T",
-    "T.....,,...T.#T.........,,.........T#.T...,,.....T",
-    "T#####33##################################77#####T",
-    "T.....,,......TTTTTTTTTTTTTTTTTTTTTT......,,.....T",
-    "T=====,,=====.T.OOOO.hh..hh..hh..T.T..X...,,..X..T",
-    "T.....,,......T.OOOO.hh..hh..hh....T......,,.....T",
-    "T.K.K.,,.K.K..T..o..............T..T....Xp,,.....T",
-    "T.....,,......T,,,,,,,,,,,,,,,,,,,,v,,,,,,,,.X.X.T",
-    "T.....,,......T,,,,,,,,,,,,,,,,,,,,v,,,,,,,,.....T",
-    "T.K.K.,,.K.K..TT..hh..hh..~~~..hh..T..X...,,.....T",
-    "T.....,,......T...hh..hh..~~~..hh.TT......,,.X...T",
-    "T.....,,......T.T......T.........T.T...X..,,...X.T",
-    "T.....,,......TTTTTTTTTTTTTTTTTTTTTT......,,.....T",
+    "T........................................==......T",
+    "T==========================================......T",
+    "T==========================================......T",
+    "T.....,,.....########################....==......T",
+    "T.K.K.,,.K.K.#:SS:SSSSSSSSSSSSSS:SS:#K.K.==K.K.K.T",
+    "T.....,,.....#:SS:SSSSSSSSSSSSSS:SS:#.T..==......T",
+    "T..T..,,..BB.#:SS:SSSSSSSSSSSSSS:SS:#....==......T",
+    "T.....,,..BB.#::::::::::::::::::::::#K.K.==K.K.K.T",
+    "T.....,,.....#::::::::::::::::::::::#....==......T",
+    "T.T...,,...T.#::::::::::::::::::::::#....==.T....T",
+    "T.....,,.....#::::::::::::::::::::::#K.K.==K.K.K.T",
+    "T.....,,.....#::::::::::::::::::::::#....==......T",
+    "T#####11################99###############33######T",
+    "T.BBB.,,.....#.BB.BBB.TT,,TT.BBB.BB.#....==.BB..TT",
+    "T.....,,,,,,,2,,,,,,,,,,,,,,,,,,,,,,4,,,,==......T",
+    "T.....,,,,,,,2,,,,,,,,,,,,,,,,,,,,,,4,,,,==......T",
+    "T..T..,,.....#.BB.f.BBB.,,.BB.b.BBB.#....==..T...T",
+    "T#############.BB...BBB.,,.BB...BBB.#############T",
+    "TX.X.X,,X.X.X#.BBBBB....,,.T..~~..T.#T...==......T",
+    "T..........T.#.BBBBB..T.,,....~~..i.#....==.T....T",
+    "TX.X..,,.X..X#.T.t.T....,,.T......T.#....==......T",
+    "T.....,,,,,,,8,,,,,,,,,,,,,,,,,,,,,,6,,,,==......T",
+    "T.....,,,,,,,8,,,,,,,,,,,,,,,,,,,,,,6,,,,==......T",
+    "TX.X..,,.X.X.#.m.BBBBB..,,..BBB..w..#....==..T.T.T",
+    "T........T...#...BBBBB.T,,T.BBB....T#.T..==......T",
+    "TX..X.,,..X.X#T.........,,..........#....==......T",
+    "T#####77################,,###############55######T",
+    "T.....,,.....#TTTTTTTTTT,,.X..X..X..#....==......T",
+    "T.X.X.,,.X.X.#.OOOO.hh.T,,..........#.T..==......T",
+    "T.....,,.....#.OOOO.hh.T,,.X..X..X.X#....==RRRRRRT",
+    "TX..X.,,..X.X#..o......T,,p.........#....==......T",
+    "T.....,,.....#,,,,,,,,,v,,,.........#....==......T",
+    "T..X..,,.X...#,,,,,,,,,v,,,.........#....==RRRRRRT",
+    "T.....,,.....#.hh..hh.TT............#....==......T",
+    "TX.X..,,.X.X.#.hh..hh..TX..X..X..X.X#....==......T",
+    "T.....,,.....#.......hhT............#RRRR==.T....T",
+    "T.X...,,..X.X#T..~~..hhT.X..X..X..X.#....==......T",
+    "T...T.,,.T...#...~~....T............#T..T==T..T..T",
+    "T.....,,.....#.........TX...X....X..#....==......T",
     "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
 ];
 
 // Poster: bomme (kind 'gate') og stande (kind 'station').
 export const POSTS = {
   billet:  { kind: 'gate',    name: 'Billetkontrollen',   emoji: '🎫', route: 'A' },
-  armbaand:{ kind: 'gate',    name: 'Armbåndsteltet',     emoji: '🔖', route: 'A' },
+  armbaand:{ kind: 'gate',    name: 'Armbåndspåsætningen', emoji: '🔖', route: 'A' },
   parkering:{kind: 'gate',    name: 'Parkeringsvagten',   emoji: '🅿️', route: 'B' },
-  taske:   { kind: 'gate',    name: 'Tasketjekket',       emoji: '🎒', route: 'B' },
+  taske:   { kind: 'gate',    name: 'Tasketjekket ved Holbækvej', emoji: '🎒', route: 'B' },
   cykel:   { kind: 'gate',    name: 'Cykelvagten',        emoji: '🚲', route: 'C' },
-  pant:    { kind: 'gate',    name: 'Pantstationen',      emoji: '♻️', route: 'C' },
+  pant:    { kind: 'gate',    name: 'ReturBoden',         emoji: '♻️', route: 'C' },
   camping: { kind: 'gate',    name: 'Campingvagten',      emoji: '⛺', route: 'D' },
   vand:    { kind: 'gate',    name: 'Vandposten',         emoji: '🚰', route: 'D' },
   finale:  { kind: 'gate',    name: 'Scenevagten',        emoji: '🎟️', final: true },
-  mad:     { kind: 'station', name: 'Madboden',           emoji: '🍔' },
-  merch:   { kind: 'station', name: 'Merchandise-teltet', emoji: '👕' },
-  bar:     { kind: 'station', name: 'Saft- & sodavandsbaren', emoji: '🥤' },
-  telt:    { kind: 'station', name: 'Teltscenen',         emoji: '🎪' },
-  info:    { kind: 'station', name: 'Info & førstehjælp', emoji: '⛑️' },
+  mad:     { kind: 'station', name: 'Madboden i Bodgade', emoji: '🍔' },
+  merch:   { kind: 'station', name: 'Vig Festival Merch', emoji: '👕' },
+  bar:     { kind: 'station', name: 'MocktailBaren',      emoji: '🥤' },
+  telt:    { kind: 'station', name: 'HeartBeat-teltet',   emoji: '🎪' },
+  info:    { kind: 'station', name: 'Førstehjælp & info', emoji: '⛑️' },
   toilet:  { kind: 'station', name: 'Toiletkøen',         emoji: '🚻' },
 };
 
@@ -80,36 +85,50 @@ export const LEGEND = {
 
 // Startsteder – spillerne fordeles, så de starter forskellige steder
 export const ROUTES = [
-  { id: 'A', name: 'Busstoppet',       spawn: [6.5, 7.5] },
-  { id: 'C', name: 'Cykelparkeringen', spawn: [42.5, 4.5] },
-  { id: 'B', name: 'Parkeringspladsen',spawn: [6.5, 34.5] },
-  { id: 'D', name: 'Campingpladsen',   spawn: [42.5, 34.5] },
+  { id: 'A', name: 'Hovedindgangen',      spawn: [6.5, 9.5] },
+  { id: 'C', name: 'Vig Station',         spawn: [44.5, 35.5] },
+  { id: 'B', name: 'Parkering Holbækvej', spawn: [39.5, 9.5] },
+  { id: 'D', name: 'Camp Rio',            spawn: [6.5, 34.5] },
 ];
 
+// npc = antal festivalgæster, der går rundt i området; camping = her kan man slå sit telt op om natten
 export const ZONES = [
-  { name: 'Hovedscenen',       x: 14, y: 1,  w: 22, h: 9 },
-  { name: 'Festivalpladsen',   x: 14, y: 11, w: 22, h: 15 },
-  { name: 'Busstoppet',        x: 1,  y: 1,  w: 12, h: 12 },
-  { name: 'Indgang vest',      x: 1,  y: 14, w: 12, h: 4 },
-  { name: 'Parkeringspladsen', x: 1,  y: 27, w: 13, h: 10 },
-  { name: 'Indgang sydvest',   x: 1,  y: 19, w: 12, h: 7 },
-  { name: 'Cykelparkeringen',  x: 37, y: 1,  w: 12, h: 12 },
-  { name: 'Indgang øst',       x: 37, y: 14, w: 12, h: 4 },
-  { name: 'Feriebyen',         x: 15, y: 27, w: 20, h: 10 },
-  { name: 'Campingpladsen',    x: 36, y: 27, w: 13, h: 10 },
-  { name: 'Indgang sydøst',    x: 37, y: 19, w: 12, h: 7 },
+  { name: 'Stor Scene',          x: 14, y: 5,  w: 22, h: 8 },
+  { name: 'Bodgade',             x: 14, y: 14, w: 22, h: 5 },
+  { name: 'HeartBeat',           x: 14, y: 19, w: 10, h: 3 },
+  { name: 'Viggos Verden',       x: 26, y: 19, w: 10, h: 3 },
+  { name: 'Hønsegården',         x: 14, y: 24, w: 22, h: 3 },
+  { name: 'Festivalpladsen',     x: 14, y: 14, w: 22, h: 13, npc: 14 },
+  { name: 'Ravnsbjergvej',       x: 1,  y: 1,  w: 40, h: 3 },
+  { name: 'Hovedindgangen',      x: 1,  y: 4,  w: 12, h: 9,  npc: 3 },
+  { name: 'Armbåndspladsen',     x: 1,  y: 14, w: 12, h: 4 },
+  { name: 'Camp Rom',            x: 1,  y: 19, w: 12, h: 8,  npc: 2 },
+  { name: 'Camp Rio',            x: 1,  y: 28, w: 12, h: 12, npc: 3 },
+  { name: 'Parkering Holbækvej', x: 37, y: 1,  w: 12, h: 12, npc: 2 },
+  { name: 'Indgang Holbækvej',   x: 37, y: 14, w: 12, h: 4 },
+  { name: 'Holbækvej',           x: 37, y: 19, w: 12, h: 8 },
+  { name: 'Vig Station',         x: 37, y: 28, w: 12, h: 12, npc: 3 },
+  { name: 'Feriebyen',           x: 14, y: 28, w: 9,  h: 12 },
+  { name: 'Camp Sydney',         x: 24, y: 28, w: 12, h: 12, npc: 4, camping: true },
 ];
 
 // Området bag hegnet med hovedscenen (skjult indtil man er igennem Scenevagten)
-export const STAGE = { x: 14, y: 1, w: 22, h: 9, crowd: { x: 14, y: 4, w: 22, h: 6 } };
+export const STAGE = { x: 14, y: 5, w: 22, h: 8, crowd: { x: 14, y: 8, w: 22, h: 5 } };
 
 export const LABELS = [
-  { text: '🚌 Busstoppet', x: 4, y: 4.2 },
-  { text: '🚗 Parkering', x: 3.5, y: 27.6 },
-  { text: '🚲 Cykelparkering', x: 45, y: 3.6 },
-  { text: '⛺ Camping', x: 45.5, y: 29.5 },
-  { text: '🏡 Feriebyen', x: 25, y: 30.5, village: true },
-  { text: '🎡 Festivalpladsen', x: 25, y: 18.2 },
+  { text: '🚕 Ravnsbjergvej', x: 20, y: 1.6 },
+  { text: '🎫 Hovedindgangen', x: 3.8, y: 11.6 },
+  { text: '🚗 Parkering Holbækvej', x: 45.6, y: 6.7 },
+  { text: '🚌 Holbækvej', x: 45.8, y: 22.5 },
+  { text: '🚂 Vig Station', x: 45.6, y: 31.6 },
+  { text: '⛺ Camp Rom', x: 4, y: 20.4 },
+  { text: '⛺ Camp Rio', x: 3.6, y: 30.4 },
+  { text: '⛺ Camp Sydney', x: 30.5, y: 38.5 },
+  { text: '🍔 Bodgade', x: 20, y: 16.2 },
+  { text: '🎵 HeartBeat', x: 17, y: 18.9 },
+  { text: '🧸 Viggos Verden', x: 31, y: 21.7 },
+  { text: '🐔 Hønsehuset', x: 19.5, y: 26.6 },
+  { text: '🏡 Feriebyen', x: 18.5, y: 36.6, village: true },
 ];
 
 export const SOLID = new Set(['#', 'T', '~', 'S', 'B', 'K', 'R', 'X', 'h', 'O']);
@@ -117,7 +136,7 @@ export const SOLID = new Set(['#', 'T', '~', 'S', 'B', 'K', 'R', 'X', 'h', 'O'])
 // Sjove steder uden spørgsmål: skiltet ved campingpladsen, lågen til feriebyen og sommerhusets dør
 export const FUN = { p: 'tentSign', v: 'villageGate', o: 'stayHouse' };
 // Stien fra skiltet til feriebyen (bygges ud flise for flise, når man svarer "Nej")
-export const VILLAGE = { x: 15, y: 27, w: 20, h: 10, pathRows: [31, 32], pathFromX: 41, pathToX: 15 };
+export const VILLAGE = { x: 14, y: 28, w: 9, h: 12, pathRows: [32, 33], pathFromX: 26, pathToX: 14 };
 
 export const W = MAP[0].length;
 export const H = MAP.length;

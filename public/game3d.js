@@ -138,7 +138,12 @@
         const hiddenStage = !stageOpen && x >= STAGE.x && x < STAGE.x + STAGE.w && y >= STAGE.y && y < STAGE.y + STAGE.h;
         c.fillStyle = groundColor(ch, x, y, t);
         c.fillRect(Math.floor(x * sx), Math.floor(y * sy), Math.ceil(sx) + 1, Math.ceil(sy) + 1);
-        if (ch === '=' && x % 2 === 0) { c.fillStyle = '#e8e2c8'; c.fillRect(x * sx + sx * 0.15, y * sy + sy * 0.46, sx * 0.6, sy * 0.07); }
+        if (ch === '=') { // midterstribe mellem vognbanerne (samme regel som i 2D)
+          const r = (dx, dy) => tileAt(x + dx, y + dy) === '=', hRun = r(-1, 0) && r(1, 0), vRun = r(0, -1) && r(0, 1);
+          c.fillStyle = '#e8e2c8';
+          if (hRun && !vRun && !r(0, 1) && x % 2 === 0) c.fillRect(x * sx + sx * 0.15, y * sy + (r(0, -1) ? -sy * 0.035 : sy * 0.46), sx * 0.6, sy * 0.07);
+          if (vRun && !hRun && !r(1, 0) && y % 2 === 0) c.fillRect(x * sx + (r(-1, 0) ? -sx * 0.035 : sx * 0.46), y * sy + sy * 0.15, sx * 0.07, sy * 0.6);
+        }
         if (ch === '.' && hash(x + 99, y) > 0.95) { c.fillStyle = ['#fff', '#ffd23f', '#ff6fa3'][Math.floor(hash(x, y + 7) * 3)]; c.beginPath(); c.arc(x * sx + sx / 2, y * sy + sy / 2, sx * 0.09, 0, 7); c.fill(); }
         if (ch === '.' && hash(y, x) > 0.8) { c.fillStyle = '#4c8f38'; c.fillRect(x * sx + sx * (0.2 + hash(x, x) * 0.5), y * sy + sy * (0.3 + hash(y, y) * 0.4), sx * 0.07, sy * 0.16); }
         if (!ex[y * W + x] && !hiddenStage) { c.fillStyle = '#10131c'; c.fillRect(Math.floor(x * sx) - 1, Math.floor(y * sy) - 1, Math.ceil(sx) + 2, Math.ceil(sy) + 2); }
@@ -518,7 +523,7 @@
       const so = h.stageOpen();
       cover.setEnabled(!so); coverTop.setEnabled(!so);
       for (const m of stageParts) m.setEnabled(so && m._fogOn !== false);
-      for (const hd of villageHedges) { const open = !h.villageHidden(hd.x, 31, t) && h.villageOpen(); if (open) hd.m.setEnabled(false); }
+      for (const hd of villageHedges) { const open = !h.villageHidden(hd.x, VILLAGE.pathRows[0], t) && h.villageOpen(); if (open) hd.m.setEnabled(false); }
     }
 
     // ---------- kamera ----------
@@ -527,7 +532,7 @@
       const me = h.me();
       if (!me) return;
       const atShow = h.concert() && me.x >= STAGE.x && me.x < STAGE.x + STAGE.w && me.y < STAGE.y + STAGE.h;
-      const tx = atShow ? STAGE.x + STAGE.w / 2 : me.x, ty = atShow ? Math.min(me.y, 6) : me.y;
+      const tx = atShow ? STAGE.x + STAGE.w / 2 : me.x, ty = atShow ? Math.min(me.y, STAGE.y + 5) : me.y;
       const k = camState.init ? Math.min(1, dt * (atShow ? 2 : 6)) : 1;
       camState.x += (tx - camState.x) * k; camState.y += (ty - camState.y) * k; camState.init = true;
       const aspect = engine.getRenderWidth() / Math.max(1, engine.getRenderHeight());
