@@ -601,7 +601,6 @@ function updateHud() {
     stationIds().map((k) => `<span class="st ${got.has(k) ? 'got' : ''}" title="${esc(POSTS[k].name)}">${POSTS[k].emoji}</span>`).join('');
   $('teamCount').textContent = G.players.size;
   if (NIGHT.stage === 'asleep' || NIGHT.stage === 'morning') renderNight();
-  if (G.poster) $('posterCount').textContent = `${G.poster.revealed}/${G.poster.total}`;
   // plakaten (🎤) vises først, når finalen er i gang
   $('posterBtn').classList.toggle('hidden', !(G.finale || G.poster?.final));
   const openHelps = [...G.helps.values()].filter((h) => !h.done && h.pid !== G.pid);

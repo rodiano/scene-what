@@ -82,7 +82,8 @@ label input { margin-top: 6px; font-weight: 400; }
   padding: calc(env(safe-area-inset-top) + 8px) 8px 0; pointer-events: none; flex-wrap: wrap;
 }
 #hudTop > * { pointer-events: auto; }
-.hud-buttons { margin-left: auto; display: flex; gap: 6px; }
+.hud-buttons { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; } /* smalle skærme: knapperne brydes om i stedet for at ryge ud over kanten */
+@media (max-width: 400px) { .hud-buttons { gap: 4px; } .hud-buttons .chip { padding: 8px 9px; } }
 .chip {
   font: inherit; font-weight: 700; border: 0; border-radius: 999px; padding: 8px 12px; cursor: pointer;
   background: rgba(255, 250, 240, 0.94); color: var(--ink); box-shadow: 0 3px 10px rgba(0,0,0,0.3);
@@ -132,7 +133,7 @@ label input { margin-top: 6px; font-weight: 400; }
 .modal { position: fixed; inset: 0; background: rgba(10, 5, 25, 0.55); display: flex; align-items: flex-end; justify-content: center; z-index: 20; }
 @media (min-width: 640px) { .modal { align-items: center; } }
 .sheet {
-  background: var(--card); width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto; position: relative;
+  background: var(--card); width: 100%; max-width: 520px; max-height: 88vh; overflow-y: auto; overflow-x: hidden; position: relative;
   border-radius: 24px 24px 0 0; padding: 20px 18px calc(env(safe-area-inset-bottom) + 20px); box-shadow: var(--shadow);
   animation: sheetIn 0.22s ease-out;
 }
@@ -459,7 +460,7 @@ label input { margin-top: 6px; font-weight: 400; }
 @keyframes yawnIn { from { opacity: 0; transform: translate(-50%, -40%) scale(0.9); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
 .night-intro { text-align: center; }
 .night-intro .btn { margin-top: 12px; width: 100%; }
-.night-yawn { font-size: 64px; line-height: 1; animation: yawn 2.6s ease-in-out infinite; }
+.night-yawn { display: inline-block; margin: 2px 0 10px; font-size: 64px; line-height: 1; animation: yawn 2.6s ease-in-out infinite; } /* inline-block: kun emojien vokser, ikke en hel linje */
 @keyframes yawn { 0%, 100% { transform: scale(1); } 40% { transform: scale(1.15) rotate(-6deg); } 60% { transform: scale(1.12) rotate(4deg); } }
 .night { position: fixed; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); overflow: hidden; color: #fff;
   background: radial-gradient(ellipse at 50% 120%, #2a2160 0%, #120d33 55%, #05041a 100%); transition: background 2.5s; animation: nightIn 1.6s ease-out both; }
@@ -476,7 +477,7 @@ label input { margin-top: 6px; font-weight: 400; }
 .night.morning .night-sky { opacity: 0; animation: none; }
 .night.morning .moon { transform: translateY(-200px); opacity: 0; }
 .night.morning .sun { opacity: 1; transform: translateY(calc(-100vh + 170px)); }
-.night-card { position: relative; width: min(440px, 100%); max-height: 100%; overflow-y: auto; text-align: center; background: rgba(20, 14, 52, 0.72); border: 1px solid rgba(255,255,255,0.18); border-radius: 22px; padding: 22px 18px 18px; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); box-shadow: 0 20px 60px rgba(0,0,0,0.45); }
+.night-card { position: relative; width: min(440px, 100%); max-height: 100%; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; text-align: center; background: rgba(20, 14, 52, 0.72); border: 1px solid rgba(255,255,255,0.18); border-radius: 22px; padding: 22px 18px 18px; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); box-shadow: 0 20px 60px rgba(0,0,0,0.45); }
 .night.morning .night-card { background: rgba(255, 250, 238, 0.9); border-color: rgba(120, 70, 20, 0.2); }
 .night-card h2 { margin: 6px 0 8px; font-size: 28px; }
 .night-card p { margin: 0 0 12px; line-height: 1.45; }
