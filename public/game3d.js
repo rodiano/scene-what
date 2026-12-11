@@ -337,7 +337,7 @@
       const bubble = billboard('gbub', 0.5, emojiTex('❓', true));
       bubble.position = V3(minX + (maxX - minX + 1) / 2, 1.25, -(minY + (maxY - minY + 1) / 2));
       for (const [x, y] of tiles) for (const m of [arm, post1, sign, bubble]) addTo(x, y, m);
-      gates.push({ post, pivot, alongX, bubble, open: 0 });
+      gates.push({ post, pivot, arm, alongX, bubble, open: 0 });
     }
 
     // sjove steder: skiltet ved campingpladsen, lågen til feriebyen og sommerhusets dør
@@ -535,10 +535,40 @@
       const tx = atShow ? STAGE.x + STAGE.w / 2 : me.x, ty = atShow ? Math.min(me.y, STAGE.y + 5) : me.y;
       const k = camState.init ? Math.min(1, dt * (atShow ? 2 : 6)) : 1;
       camState.x += (tx - camState.x) * k; camState.y += (ty - camState.y) * k; camState.init = true;
+      const mode = h.camMode ? h.camMode() : 'top';
+      if (mode !== 'top') { personCamera(me, mode, dt); return; }
+      camera.fov = 0.78; camera.minZ = 0.3;
       const aspect = engine.getRenderWidth() / Math.max(1, engine.getRenderHeight());
       const dist = aspect < 1 ? 9.5 + (1 - aspect) * 6 : 9.5; // smalle skærme: lidt længere væk
       camera.position.set(camState.x, dist * 0.92, -camState.y - dist * 0.78);
       camera.setTarget(V3(camState.x, 0.4, -camState.y - 0.4));
+    }
+    // Førsteperson ('fp') og bag skulderen ('shoulder'): kameraet følger spillerens retning (yaw, 0 = mod nord)
+    const TALL = new Set(['T', 'B', 'h', 'O', 'S', 'K', 'X', 'R']);
+    const pcam = { yaw: 0, init: false };
+    function personCamera(me, mode, dt) {
+      const yaw = h.yaw(), pitch = h.pitch();
+      // drej blødt, men aldrig den lange vej rundt
+      let d = yaw - pcam.yaw; d = Math.atan2(Math.sin(d), Math.cos(d));
+      pcam.yaw = pcam.init ? pcam.yaw + d * Math.min(1, dt * 14) : yaw; pcam.init = true;
+      const fx = Math.sin(pcam.yaw), fz = Math.cos(pcam.yaw); // fremad i verden (tile y peger mod -z)
+      if (mode === 'fp') {
+        camera.fov = 1.05; camera.minZ = 0.05;
+        const eye = 0.92;
+        camera.position.set(me.x + fx * 0.12, eye, -me.y + fz * 0.12);
+        camera.setTarget(V3(me.x + fx * 3, eye + Math.tan(pitch) * 3, -me.y + fz * 3));
+        return;
+      }
+      camera.fov = 0.95; camera.minZ = 0.1;
+      // bag skulderen: træk kameraet tættere på, hvis et træ, en bod eller et hus står i vejen
+      let back = 3.2;
+      for (let k = 0.6; k <= 3.2; k += 0.2) {
+        const tx = Math.floor(me.x - fx * k), ty = Math.floor(me.y + fz * k);
+        if (TALL.has(tileAt(tx, ty))) { back = Math.max(0.9, k - 0.45); break; }
+      }
+      const up = 1.15 + back * 0.32 - pitch * 2.2;
+      camera.position.set(me.x - fx * back, up, -me.y - fz * back);
+      camera.setTarget(V3(me.x + fx * 2.2, 0.75 + Math.tan(pitch) * 2.2, -me.y + fz * 2.2));
     }
 
     // ---------- lys og stemning ----------
@@ -596,6 +626,7 @@
         const tn = tents.get(d.id); if (tn) tn.c.setEnabled(false);
         setFigVisible(f, true);
         updateFigure(f, { ...d, x: d.rx, y: d.ry, photo: h.photo(d.id), emote: h.emote(d.id), alpha: d.online || d.id === meId ? 1 : 0.45, phase: (d.id.charCodeAt(0) || 0) * 37 }, t, d.id === meId);
+        if (d.id === meId && h.camMode && h.camMode() === 'fp') setFigVisible(f, false); // man ser ikke sig selv i førsteperson
       }
       for (const [id, f] of figs) if (!seen.has(id) && !String(id).startsWith('npc')) { f.root.dispose(); figs.delete(id); }
       // festivalgæster
@@ -610,13 +641,17 @@
       });
       // min ring
       const me = h.me();
-      if (me) { meRing.position.set(me.x, 0.03, -me.y); meRing.scaling.setAll(1 + Math.sin(t / 300) * 0.06); meRing.setEnabled(!h.mySleep()); }
+      if (me) { meRing.position.set(me.x, 0.03, -me.y); meRing.scaling.setAll(1 + Math.sin(t / 300) * 0.06); meRing.setEnabled(!h.mySleep() && !(h.camMode && h.camMode() === 'fp')); }
       // bomme åbner, stande får ✅
+      const personMode = !!(h.camMode && h.camMode() !== 'top');
       for (const g of gates) {
         const open = h.gateOpen(g.post) ? 1 : 0;
         g.open += (open - g.open) * Math.min(1, dt * 4);
         const a = g.open * 1.35;
         if (g.alongX) g.pivot.rotation.z = a; else g.pivot.rotation.x = -a;
+        // bag skulderen/førsteperson: en åben bom tæt på kameraet skygger ikke for udsynet
+        const near = personMode && Math.hypot(camera.position.x - g.pivot.position.x, camera.position.z - g.pivot.position.z) < 2.4;
+        g.arm.visibility = near && g.open > 0.3 ? 0.12 : 1;
         g.bubble.isVisible = !open && g.bubble._fogOn !== false;
         g.bubble.position.y = 1.25 + Math.sin(t / 300) * 0.05;
       }
@@ -662,6 +697,8 @@
       return { x: ray.origin.x + ray.direction.x * k, y: -(ray.origin.z + ray.direction.z * k) };
     }
     function project(x, y, hgt = 0) {
+      const p = V3(x, hgt, -y), cf = camera.getDirection(B.Vector3.Forward());
+      if (B.Vector3.Dot(p.subtract(camera.position), cf) <= 0.05) return null; // bag kameraet
       const w = engine.getRenderWidth(), hh = engine.getRenderHeight();
       const v = B.Vector3.Project(V3(x, hgt, -y), B.Matrix.Identity(), scene.getTransformMatrix(), camera.viewport.toGlobal(w, hh));
       if (v.z < 0 || v.z > 1) return null;

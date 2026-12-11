@@ -104,6 +104,16 @@ const USE3D = (() => {
   catch { return q === '1'; }
 })();
 let G3D = null;
+// Kamera i 3D: 'top' (oppefra), 'shoulder' (bag skulderen) eller 'fp' (førsteperson). ?cam=top|skulder|fp
+const CAM_MODES = ['shoulder', 'fp', 'top'];
+const CAM_INFO = { top: { e: '🛰️', name: 'Oppefra' }, shoulder: { e: '🧍', name: 'Bag skulderen' }, fp: { e: '👀', name: 'Førsteperson' } };
+const CAM = (() => {
+  let m = null;
+  try { const q = new URLSearchParams(location.search).get('cam'); if (q) m = { skulder: 'shoulder', foerste: 'fp', oppefra: 'top' }[q] || q; } catch {}
+  try { if (m && CAM_MODES.includes(m)) localStorage.setItem('festival:cam3d', m); m = localStorage.getItem('festival:cam3d'); } catch {}
+  return { mode: CAM_MODES.includes(m) ? m : 'shoulder', yaw: 0, pitch: -0.06, faced: false };
+})();
+const personCam = () => !!G3D && CAM.mode !== 'top';
 
 // ====================================================================
 // Profilbilleder (selfie-avatar)
@@ -1160,6 +1170,13 @@ function canvasToClient(x, y) {
   return { x: ox + (m.m11 * a + m.m21 * b + m.m41) / wd, y: oy + (m.m12 * a + m.m22 * b + m.m42) / wd };
 }
 // Pil mod næste mål (skiltet, sommerhuset eller campingpladsen)
+// Retning på skærmen mod et punkt (dx, dy i felter fra spilleren). I bag-skulderen/førsteperson er "op" = fremad.
+function screenAngle(dx, dy) {
+  if (!personCam()) return Math.atan2(dy, dx);
+  const s = Math.sin(CAM.yaw), c = Math.cos(CAM.yaw);
+  const side = dx * c + dy * s, fwd = dx * s - dy * c;
+  return Math.atan2(-fwd, side);
+}
 function drawNightGuide(w, h, t) {
   const el = $('nightGuide');
   const tg = nightTarget();
@@ -1178,7 +1195,7 @@ function drawNightGuide(w, h, t) {
   }
   // uden for skærmen: pil i kanten i retning af målet
   let dx, dy;
-  if (c) { dx = c.x - vw / 2; dy = c.y - vh / 2; } else { dx = tg.x - G.me.x; dy = tg.y - G.me.y; }
+  if (c) { dx = c.x - vw / 2; dy = c.y - vh / 2; } else { const a = screenAngle(tg.x - G.me.x, tg.y - G.me.y); dx = Math.cos(a); dy = Math.sin(a); }
   const ang = Math.atan2(dy, dx);
   const L = 54, T = 110, R = vw - 54, B = vh - 100;
   const cx = vw / 2, cy = (T + B) / 2;
@@ -1387,13 +1404,24 @@ const anyModalOpen = () => !!document.querySelector('.modal:not(.hidden)') || !$
 
 const joy = { id: null, sx: 0, sy: 0, dx: 0, dy: 0, active: false, t: 0 };
 const canvas = $('canvas');
+// Kig rundt i 3D: en finger mere end joysticket (eller højre museknap / træk med musen og shift)
+const look = { id: null, x: 0, y: 0 };
+canvas.addEventListener('contextmenu', (e) => { if (personCam()) e.preventDefault(); });
 canvas.addEventListener('pointerdown', (e) => {
+  if (personCam() && (joy.id !== null || e.button === 2 || e.shiftKey) && look.id === null) {
+    look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY; canvas.setPointerCapture(e.pointerId); return;
+  }
   if (joy.id !== null) return;
   joy.id = e.pointerId; joy.sx = e.clientX; joy.sy = e.clientY; joy.dx = joy.dy = 0; joy.active = false; joy.t = performance.now();
   canvas.setPointerCapture(e.pointerId);
   initAudio();
 });
 canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerId === look.id) {
+    CAM.yaw += (e.clientX - look.x) * 0.0065;
+    CAM.pitch = Math.max(-0.55, Math.min(0.45, CAM.pitch - (e.clientY - look.y) * 0.004));
+    look.x = e.clientX; look.y = e.clientY; return;
+  }
   if (e.pointerId !== joy.id) return;
   const dx = e.clientX - joy.sx, dy = e.clientY - joy.sy;
   const d = Math.hypot(dx, dy);
@@ -1410,6 +1438,7 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 const endJoy = (e) => {
+  if (e.pointerId === look.id) { look.id = null; return; }
   if (e.pointerId !== joy.id) return;
   if (!joy.active && performance.now() - joy.t < 400) handleTap(e.clientX, e.clientY);
   joy.id = null; joy.active = false; joy.dx = joy.dy = 0;
@@ -1520,16 +1549,36 @@ function onBump(post) {
   }
 }
 
+const me0 = () => G.me;
 function update(dt) {
   if (!G.me) return;
   let vx = 0, vy = 0;
   if (!anyModalOpen() && NIGHT.stage !== 'asleep') {
-    if (keys.has('arrowleft') || keys.has('a')) vx -= 1;
-    if (keys.has('arrowright') || keys.has('d')) vx += 1;
-    if (keys.has('arrowup') || keys.has('w')) vy -= 1;
-    if (keys.has('arrowdown') || keys.has('s')) vy += 1;
-    if (joy.active) { vx += joy.dx; vy += joy.dy; }
+    if (personCam()) {
+      // frem/tilbage og drej: piletaster/WASD eller joysticket (op = frem, til siden = drej)
+      let turn = 0, fwd = 0;
+      if (keys.has('arrowleft') || keys.has('a')) turn -= 1;
+      if (keys.has('arrowright') || keys.has('d')) turn += 1;
+      if (keys.has('arrowup') || keys.has('w')) fwd += 1;
+      if (keys.has('arrowdown') || keys.has('s')) fwd -= 1;
+      if (joy.active) {
+        const dz = (v, z) => (Math.abs(v) < z ? 0 : (v - Math.sign(v) * z) / (1 - z));
+        turn += dz(joy.dx, 0.22); fwd += dz(-joy.dy, 0.15);
+      }
+      turn = Math.max(-1, Math.min(1, turn)); fwd = Math.max(-1, Math.min(1, fwd));
+      CAM.yaw += turn * 2.3 * dt;
+      if (fwd < 0) fwd *= 0.6; // baglæns går lidt langsommere
+      vx = Math.sin(CAM.yaw) * fwd; vy = -Math.cos(CAM.yaw) * fwd;
+    } else {
+      if (keys.has('arrowleft') || keys.has('a')) vx -= 1;
+      if (keys.has('arrowright') || keys.has('d')) vx += 1;
+      if (keys.has('arrowup') || keys.has('w')) vy -= 1;
+      if (keys.has('arrowdown') || keys.has('s')) vy += 1;
+      if (joy.active) { vx += joy.dx; vy += joy.dy; }
+    }
   }
+  // under koncerten vender man sig mod scenen
+  if (personCam() && G.finale && inRect(STAGE, me0().x, me0().y) && !CAM.faced) { CAM.faced = true; CAM.yaw = Math.atan2(STAGE.x + STAGE.w / 2 - me0().x, me0().y - (STAGE.y + 1)); CAM.pitch = 0.08; }
   const len = Math.hypot(vx, vy);
   if (len > 1) { vx /= len; vy /= len; }
   const moving = len > 0.15;
@@ -1605,7 +1654,7 @@ function loadExplored() {
 }
 let fogDirty = false;
 function revealAround(x, y) {
-  const r = 4.5;
+  const r = personCam() ? 6.5 : 4.5; // i øjenhøjde ser man længere
   for (let ty = Math.floor(y - r); ty <= Math.ceil(y + r); ty++)
     for (let tx = Math.floor(x - r); tx <= Math.ceil(x + r); tx++) {
       if (tx < 0 || ty < 0 || tx >= W || ty >= H) continue;
@@ -2387,6 +2436,7 @@ async function start3D() {
         emote: (id) => { const em = G.emotes?.get(id); return em && em.until > performance.now() ? em : null; },
         explored: () => G.explored,
         stageOpen: () => mySolved().has('finale') || !!G.finale,
+        camMode: () => CAM.mode, yaw: () => CAM.yaw, pitch: () => CAM.pitch,
         villageOpen: () => villageOpen(), villageHidden: (x, y, t) => villageHidden(x, y, t), villageAnimating: () => VREV.start !== null,
         night: () => NIGHT.stage, sleepWhere: () => NIGHT.where, mySleep: () => NIGHT.stage === 'asleep',
         dusk: () => duskLevel(),
@@ -2399,12 +2449,29 @@ async function start3D() {
     canvas.classList.add('overlay3d');
     applyTilt();
     resize();
+    setCamMode(CAM.mode);
   } catch (e) {
     console.error(e);
     G3D = null; $('canvas3d').hidden = true; canvas.classList.remove('overlay3d');
     toast(`🧊 3D kunne ikke starte (${esc(e.message || e)}) – spiller videre i 2D`, 5000);
   }
 }
+// Kameraknappen (🧍/👀/🛰️) skifter mellem bag skulderen, førsteperson og oppefra
+function setCamMode(m, announce) {
+  CAM.mode = CAM_MODES.includes(m) ? m : 'shoulder';
+  try { localStorage.setItem('festival:cam3d', CAM.mode); } catch {}
+  const info = CAM_INFO[CAM.mode];
+  const btn = $('camBtn'); btn.classList.toggle('hidden', !G3D); btn.textContent = info.e; btn.title = `Kamera: ${info.name} – tryk for at skifte`;
+  $('controlsHint').innerHTML = CAM.mode === 'top' || !G3D
+    ? 'Træk på skærmen for at gå · Tryk på en post for at åbne den<br /><span class="desktop">Tastatur: piletaster/WASD · E = interagér</span>'
+    : 'Træk op for at gå, til siden for at dreje · To fingre: kig rundt<br /><span class="desktop">Piletaster/WASD: gå og drej · Shift + træk: kig rundt · E = interagér</span>';
+  if (announce) {
+    toast(`${info.e} ${info.name}`, 1600);
+    const hint = $('controlsHint'); hint.style.opacity = '1'; clearTimeout(setCamMode.t); setCamMode.t = setTimeout(() => { hint.style.opacity = '0'; }, 5000);
+    if (G.me) revealAround(G.me.x, G.me.y);
+  }
+}
+$('camBtn').onclick = () => setCamMode(CAM_MODES[(CAM_MODES.indexOf(CAM.mode) + 1) % CAM_MODES.length], true);
 function render3D(t, dt) {
   // samme sideeffekter som 2D-tegningen
   const stageOpen = mySolved().has('finale') || !!G.finale;
@@ -2423,7 +2490,7 @@ function render3D(t, dt) {
     if (p.id === G.pid || !p.online || p.sleep || !G.me) continue;
     const c = G3D.project(p.rx, p.ry, 0.8);
     if (c && c.x > 0 && c.x < w && c.y > 60 && c.y < h) continue;
-    const ang = c ? Math.atan2(c.y - h / 2, c.x - w / 2) : Math.atan2(p.ry - G.me.y, p.rx - G.me.x);
+    const ang = c ? Math.atan2(c.y - h / 2, c.x - w / 2) : screenAngle(p.rx - G.me.x, p.ry - G.me.y);
     const m = 28;
     const ex = Math.max(m, Math.min(w - m, w / 2 + Math.cos(ang) * w)), ey = Math.max(m + 70, Math.min(h - m - 40, h / 2 + Math.sin(ang) * h));
     ctx.fillStyle = p.color; ctx.globalAlpha = 0.85;
@@ -3028,7 +3095,7 @@ function spatialAudio() {
   }
 }
 try { if (new URLSearchParams(location.search).get('debug') === 'lyd') window.__lydDebug = {}; } catch {}
-try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); }, solid: (x, y) => solidTile(x, y), g3d: () => G3D, overview: () => { G.explored.fill(1); view.overview = true; }, nightMusic: () => (MUSIC.night ? { playing: !MUSIC.night.paused, src: MUSIC.night.src.split('/').pop() } : null) }; } catch {}
+try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); }, solid: (x, y) => solidTile(x, y), g3d: () => G3D, cam: (m, yaw) => { if (m) setCamMode(m, true); if (yaw !== undefined) CAM.yaw = yaw; return { ...CAM }; }, overview: () => { G.explored.fill(1); view.overview = true; }, nightMusic: () => (MUSIC.night ? { playing: !MUSIC.night.paused, src: MUSIC.night.src.split('/').pop() } : null) }; } catch {}
 
 // kaldes ved første tryk/tast (browsere kræver det, før lyd må spille)
 // Mobil-browsere (især iPhone/Safari) tillader kun lyd, der startes fra et tryk. Derfor:
