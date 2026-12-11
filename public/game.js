@@ -111,7 +111,7 @@ const CAM = (() => {
   let m = null;
   try { const q = new URLSearchParams(location.search).get('cam'); if (q) m = { skulder: 'shoulder', foerste: 'fp', oppefra: 'top' }[q] || q; } catch {}
   try { if (m && CAM_MODES.includes(m)) localStorage.setItem('festival:cam3d', m); m = localStorage.getItem('festival:cam3d'); } catch {}
-  return { mode: CAM_MODES.includes(m) ? m : 'shoulder', yaw: 0, pitch: -0.06, faced: false };
+  return { mode: CAM_MODES.includes(m) ? m : 'fp', yaw: 0, pitch: -0.06, faced: false };
 })();
 const personCam = () => !!G3D && CAM.mode !== 'top';
 
@@ -1397,6 +1397,7 @@ addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) { keys.add(k); e.preventDefault(); }
   if ((k === 'e' || k === ' ' || k === 'enter') && !anyModalOpen()) { interactNearest(); e.preventDefault(); }
+  if (k === 'c' && !anyModalOpen() && $('game').classList.contains('active')) $('camBtn').click(); // C = skift kamera
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
 addEventListener('blur', () => keys.clear());
@@ -2450,28 +2451,46 @@ async function start3D() {
     applyTilt();
     resize();
     setCamMode(CAM.mode);
+    const tr = $('tiltToggle')?.closest('label'); if (tr) tr.hidden = true; // det vippede 2D-kamera giver ikke mening i 3D
   } catch (e) {
     console.error(e);
     G3D = null; $('canvas3d').hidden = true; canvas.classList.remove('overlay3d');
     toast(`🧊 3D kunne ikke starte (${esc(e.message || e)}) – spiller videre i 2D`, 5000);
   }
 }
-// Kameraknappen (🧍/👀/🛰️) skifter mellem bag skulderen, førsteperson og oppefra
+// Kameraknappen skifter direkte mellem førsteperson (👀) og oppefra (🛰️) og viser det, man skifter TIL.
+// I 2D starter et tryk 3D i førsteperson. Bag skulderen kan vælges med ?cam=skulder.
+const camTarget = () => (!G3D || CAM.mode === 'top' ? 'fp' : 'top');
+function updateCamBtn() {
+  const tg = CAM_INFO[camTarget()], btn = $('camBtn');
+  btn.textContent = tg.e; btn.title = `Skift til ${tg.name.toLowerCase()}`; btn.setAttribute('aria-label', btn.title);
+}
 function setCamMode(m, announce) {
-  CAM.mode = CAM_MODES.includes(m) ? m : 'shoulder';
+  CAM.mode = CAM_MODES.includes(m) ? m : 'fp';
   try { localStorage.setItem('festival:cam3d', CAM.mode); } catch {}
   const info = CAM_INFO[CAM.mode];
-  const btn = $('camBtn'); btn.classList.toggle('hidden', !G3D); btn.textContent = info.e; btn.title = `Kamera: ${info.name} – tryk for at skifte`;
+  updateCamBtn();
   $('controlsHint').innerHTML = CAM.mode === 'top' || !G3D
-    ? 'Træk på skærmen for at gå · Tryk på en post for at åbne den<br /><span class="desktop">Tastatur: piletaster/WASD · E = interagér</span>'
-    : 'Træk op for at gå, til siden for at dreje · To fingre: kig rundt<br /><span class="desktop">Piletaster/WASD: gå og drej · Shift + træk: kig rundt · E = interagér</span>';
+    ? 'Træk på skærmen for at gå · Tryk på en post for at åbne den<br /><span class="desktop">Tastatur: piletaster/WASD · E = interagér · C = skift kamera</span>'
+    : 'Træk op for at gå, til siden for at dreje · To fingre: kig rundt<br /><span class="desktop">Piletaster/WASD: gå og drej · Shift + træk: kig rundt · E = interagér · C = skift kamera</span>';
   if (announce) {
     toast(`${info.e} ${info.name}`, 1600);
     const hint = $('controlsHint'); hint.style.opacity = '1'; clearTimeout(setCamMode.t); setCamMode.t = setTimeout(() => { hint.style.opacity = '0'; }, 5000);
     if (G.me) revealAround(G.me.x, G.me.y);
   }
 }
-$('camBtn').onclick = () => setCamMode(CAM_MODES[(CAM_MODES.indexOf(CAM.mode) + 1) % CAM_MODES.length], true);
+$('camBtn').onclick = async () => {
+  if (G3D) { setCamMode(camTarget(), true); return; }
+  if (start3D.busy) return;
+  start3D.busy = true;
+  CAM.mode = 'fp';
+  try { localStorage.setItem('festival:3d', '1'); } catch {}
+  try { const u = new URL(location.href); if (u.searchParams.has('3d')) { u.searchParams.delete('3d'); history.replaceState(history.state, '', u); } } catch {} // ellers slår ?3d=0 det fra igen ved genindlæsning
+  $('toggle3d').checked = true;
+  try { await start3D(); } finally { start3D.busy = false; }
+  if (G3D) setCamMode('fp', true);
+};
+updateCamBtn();
 function render3D(t, dt) {
   // samme sideeffekter som 2D-tegningen
   const stageOpen = mySolved().has('finale') || !!G.finale;

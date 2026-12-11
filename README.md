@@ -72,12 +72,13 @@ prøveversion: 2D-versionen er stadig standard, og alt andet (poster, spørgsmå
   hold-vinduet (👥 → "Ægte 3D"). Valget huskes på enheden. **Slå fra:** `?3d=0` eller fjern fluebenet.
 - 3D-motoren (ca. 1,8 MB, ca. 420 KB pakket) hentes kun, når 3D er slået til. Kan enheden ikke vise 3D (WebGL), eller
   fejler indlæsningen, kører spillet videre i 2D.
-- **Tre kameraer** – skift med kameraknappen i toppen (kun i 3D). Valget huskes på enheden:
-  - 🧍 **Bag skulderen** (standard): kameraet står lige bag ens figur og kigger samme vej. Står et træ, en bod eller et
-    hus i vejen, rykker kameraet tættere på.
-  - 👀 **Førsteperson**: man ser festivalen med egne øjne (ens egen figur er skjult).
-  - 🛰️ **Oppefra**: det gamle skrå kamera, hvor man går med joystick/piletaster mod nord/syd/øst/vest.
-  - Kan også vælges i adressen: `?cam=skulder`, `?cam=fp` eller `?cam=oppefra`.
+- **Skift mellem førsteperson og oppefra** med kameraknappen i toppen (eller tasten C på computer). Knappen viser det,
+  man skifter TIL, og valget huskes på enheden:
+  - 👀 **Førsteperson** (standard): man ser festivalen med egne øjne (ens egen figur er skjult).
+  - 🛰️ **Oppefra**: det skrå kamera, hvor man går med joystick/piletaster mod nord/syd/øst/vest.
+  - Knappen findes også i 2D: et tryk på 👀 henter 3D og går direkte i førsteperson (uden at genindlæse siden).
+  - 🧍 **Bag skulderen** (kameraet står lige bag ens figur og rykker tættere på, hvis et træ, en bod eller et hus står i
+    vejen) vælges i adressen med `?cam=skulder`. Også `?cam=fp` og `?cam=oppefra` virker.
 - **Styring bag skulderen og i førsteperson:** træk joysticket op for at gå frem (ned = baglæns) og til siden for at
   dreje. Med to fingre (den anden finger et sted på skærmen) kigger man rundt og op/ned. På computer: ↑/↓ eller W/S
   går, ←/→ eller A/D drejer, og højre museknap (eller shift + træk) kigger rundt. Når koncerten starter, vender man
