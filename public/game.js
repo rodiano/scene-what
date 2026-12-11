@@ -2500,7 +2500,148 @@ function render3D(t, dt) {
     ctx.beginPath(); ctx.moveTo(22, 0); ctx.lineTo(14, -6); ctx.lineTo(14, 6); ctx.fill(); ctx.restore();
   }
   drawNightGuide(w, h, t);
+  drawMinimap(t);
 }
+// ====================================================================
+// Minikort (3D bag skulderen/førsteperson): drejer med én, så "op" altid er fremad.
+// Viser kun det, man har udforsket, plus næste mål og holdet. Tryk på det = stort kort.
+// ====================================================================
+const POST_POS = (() => {
+  const acc = {};
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const k = LEGEND[MAP[y][x]]; if (!k) continue;
+    const a = acc[k] || (acc[k] = { x: 0, y: 0, n: 0 }); a.x += x + 0.5; a.y += y + 0.5; a.n++;
+  }
+  for (const k in acc) { acc[k].x /= acc[k].n; acc[k].y /= acc[k].n; }
+  return acc;
+})();
+// Næste sted man skal hen (samme logik som målteksten øverst)
+function goalPoint() {
+  const me = G.players.get(G.pid);
+  if (!me || !G.me) return null;
+  const nt = nightTarget(); if (nt) return nt;
+  if (isNight() || NIGHT.stage === 'morning' || G.finale) return null;
+  const solved = mySolved();
+  if (solved.has('finale')) return { x: STAGE.crowd.x + STAGE.crowd.w / 2, y: STAGE.crowd.y + STAGE.crowd.h / 2, e: '🎤' };
+  const left = Object.keys(POSTS).filter((k) => POSTS[k].route === me.route && !solved.has(k));
+  if (left.length) return POST_POS[left[0]] ? { ...POST_POS[left[0]], e: POSTS[left[0]].emoji } : null;
+  const team = teamMode(), got = team ? teamStationSet() : solved;
+  const need = team ? stationIds().length : G.config.stampsRequired;
+  if (stationIds().filter((k) => got.has(k)).length < need) return null; // standene vises hver for sig
+  return POST_POS.finale ? { ...POST_POS.finale, e: POSTS.finale.emoji } : null;
+}
+const MINI_FOG = '#1b1430';
+const MINI_COL = { '.': '#5da545', T: '#2f7a2c', '=': '#5b5d66', ',': '#dcc394', '#': '#8a6a4a', ':': '#7a5c48', S: '#2a2733', B: '#e9635f', K: '#9fb2c6', X: '#f2a541', R: '#a5abb8', '~': '#3d8fd1', h: '#c0623a', O: '#c0623a', o: '#c0623a', p: '#dcc394' };
+const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+let miniImg = null, miniAt = -1e9;
+// Ét pixel pr. felt; tegnes forfra et par gange i sekundet (tågen, bommene og stien til feriebyen ændrer sig)
+function miniBase(t) {
+  if (miniImg && t - miniAt < 300) return miniImg;
+  miniAt = t;
+  if (!miniImg) { miniImg = document.createElement('canvas'); miniImg.width = W; miniImg.height = H; }
+  const c = miniImg.getContext('2d'), img = c.createImageData(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let ch = MAP[y][x], col;
+    if (!G.explored[y * W + x]) col = MINI_FOG;
+    else {
+      if (ch === ',' || ch === 'v') ch = villageHidden(x, y, t) ? (ch === 'v' ? 'T' : '.') : ',';
+      const k = LEGEND[ch];
+      if (k) col = POSTS[k].kind === 'gate' ? (gateOpen(k) ? MINI_COL[','] : '#e63946') : '#ffd23f';
+      else col = MINI_COL[ch] || MINI_COL['.'];
+    }
+    const [r, g, b] = rgbOf(col), i = (y * W + x) * 4;
+    img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; img.data[i + 3] = 255;
+  }
+  c.putImageData(img, 0, 0);
+  return miniImg;
+}
+const EMOJI_FONT = 'system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+function miniEmoji(c, e, x, y, size) {
+  c.fillStyle = '#000'; c.font = `${size}px ${EMOJI_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(e, x, y);
+}
+function miniDot(c, x, y, r, fill) {
+  c.beginPath(); c.arc(x, y, r, 0, 7); c.fillStyle = fill; c.fill(); c.lineWidth = 1.5; c.strokeStyle = '#fff'; c.stroke();
+}
+function miniArrow(c, x, y, ang, size) {
+  c.save(); c.translate(x, y); c.rotate(ang);
+  c.beginPath(); c.moveTo(0, -size); c.lineTo(size * 0.72, size * 0.75); c.lineTo(0, size * 0.35); c.lineTo(-size * 0.72, size * 0.75); c.closePath();
+  c.fillStyle = '#fff'; c.fill(); c.lineWidth = 2; c.strokeStyle = '#1b1030'; c.stroke(); c.restore();
+}
+// Stande, der mangler (kun dem man har set)
+function missingStations() {
+  const got = teamMode() ? teamStationSet() : mySolved();
+  return stationIds().filter((k) => !got.has(k) && POST_POS[k] && G.explored[Math.floor(POST_POS[k].y) * W + Math.floor(POST_POS[k].x)]);
+}
+function drawMinimap(t) {
+  const box = $('minimap');
+  const show = !!G3D && personCam() && !!G.me && !anyModalOpen() && NIGHT.stage !== 'asleep';
+  if (box.classList.contains('hidden') === show) box.classList.toggle('hidden', !show);
+  if (!$('mapModal').classList.contains('hidden') && t - (drawMinimap.big || 0) > 250) { drawMinimap.big = t; drawBigMap(t); }
+  if (!show) return;
+  const cv = $('miniCanvas'), S = box.clientWidth || 108, dpr = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(S * dpr)) { cv.width = cv.height = Math.round(S * dpr); }
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const R = S / 2, k = S / 16; // ca. 16 felter på tværs
+  const th = -CAM.yaw, cs = Math.cos(th), sn = Math.sin(th);
+  const to = (x, y) => { const dx = x - G.me.x, dy = y - G.me.y; return [R + (dx * cs - dy * sn) * k, R + (dx * sn + dy * cs) * k]; };
+  const clampRim = ([x, y], m) => { const dx = x - R, dy = y - R, d = Math.hypot(dx, dy), max = R - m; return d > max ? [R + (dx / d) * max, R + (dy / d) * max, true] : [x, y, false]; };
+  c.fillStyle = MINI_FOG; c.fillRect(0, 0, S, S);
+  c.save();
+  c.translate(R, R); c.rotate(th); c.scale(k, k); c.translate(-G.me.x, -G.me.y);
+  c.imageSmoothingEnabled = false;
+  c.drawImage(miniBase(t), 0, 0);
+  c.restore();
+  if (isNight()) { c.fillStyle = 'rgba(6,8,32,.35)'; c.fillRect(0, 0, S, S); }
+  for (const key of missingStations()) { const [x, y] = to(POST_POS[key].x, POST_POS[key].y); if (Math.hypot(x - R, y - R) < R - 6) miniEmoji(c, POSTS[key].emoji, x, y, 13); }
+  // holdet (i kanten, hvis de er langt væk)
+  for (const p of G.players.values()) {
+    if (p.id === G.pid || !p.online) continue;
+    const [x, y, out] = clampRim(to(p.rx, p.ry), 7);
+    c.globalAlpha = out ? 0.75 : 1; miniDot(c, x, y, out ? 4.5 : 5, p.color); c.globalAlpha = 1;
+  }
+  // næste mål (pulserer; i kanten med en lille pil, hvis det er langt væk)
+  const g = goalPoint();
+  if (g) {
+    const [x, y, out] = clampRim(to(g.x, g.y), 11);
+    c.beginPath(); c.arc(x, y, 9 + Math.sin(t / 250) * 1.5, 0, 7); c.fillStyle = 'rgba(255,209,102,.9)'; c.fill();
+    miniEmoji(c, g.e, x, y + 0.5, 11);
+    if (out) { const a = Math.atan2(y - R, x - R); c.save(); c.translate(x, y); c.rotate(a); c.fillStyle = '#ffd166'; c.beginPath(); c.moveTo(14, 0); c.lineTo(9, -4); c.lineTo(9, 4); c.fill(); c.restore(); }
+  }
+  miniArrow(c, R, R, 0, 7);
+  // nord på kanten
+  const [nx, ny] = clampRim(to(G.me.x, G.me.y - 100), 8);
+  c.beginPath(); c.arc(nx, ny, 7, 0, 7); c.fillStyle = 'rgba(27,16,48,.85)'; c.fill();
+  c.fillStyle = '#fff'; c.font = 'bold 9px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('N', nx, ny + 0.5);
+}
+// Det store kort: hele pladsen med nord opad
+function drawBigMap(t = performance.now()) {
+  const cv = $('bigMap'), dpr = Math.min(2, devicePixelRatio || 1);
+  const cw = cv.clientWidth || 300, k = cw / W, ch = H * k;
+  if (cv.width !== Math.round(cw * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr); }
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.imageSmoothingEnabled = false;
+  c.drawImage(miniBase(t), 0, 0, cw, ch);
+  if (isNight()) { c.fillStyle = 'rgba(6,8,32,.3)'; c.fillRect(0, 0, cw, ch); }
+  const seen = (x, y) => !!G.explored[Math.floor(y) * W + Math.floor(x)];
+  c.font = `bold ${Math.max(9, k * 0.95)}px ${EMOJI_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const l of LABELS) {
+    if ((l.village && !villageOpen()) || !seen(l.x, l.y)) continue;
+    const hw = c.measureText(l.text).width / 2 + 3, lx = Math.max(hw, Math.min(cw - hw, l.x * k)); // hold navnet inde på kortet
+    c.lineWidth = 3; c.strokeStyle = 'rgba(20,10,40,.75)'; c.strokeText(l.text, lx, l.y * k); c.fillStyle = '#fff'; c.fillText(l.text, lx, l.y * k);
+  }
+  for (const key of missingStations()) miniEmoji(c, POSTS[key].emoji, POST_POS[key].x * k, POST_POS[key].y * k, Math.max(12, k * 1.3));
+  const g = goalPoint();
+  if (g) { c.beginPath(); c.arc(g.x * k, g.y * k, Math.max(9, k * 0.9) + Math.sin(t / 250) * 1.5, 0, 7); c.fillStyle = 'rgba(255,209,102,.9)'; c.fill(); miniEmoji(c, g.e, g.x * k, g.y * k + 0.5, Math.max(11, k)); }
+  for (const p of G.players.values()) {
+    if (p.id === G.pid || !p.online) continue;
+    miniDot(c, p.rx * k, p.ry * k, Math.max(4, k * 0.4), p.color);
+  }
+  if (G.me) miniArrow(c, G.me.x * k, G.me.y * k, personCam() ? CAM.yaw : 0, Math.max(6, k * 0.7));
+}
+$('minimap').addEventListener('pointerdown', (e) => e.stopPropagation());
+$('minimap').onclick = () => { openModal('mapModal'); requestAnimationFrame(() => drawBigMap()); };
 $('toggle3d').checked = USE3D;
 $('toggle3d').onchange = () => {
   try { localStorage.setItem('festival:3d', $('toggle3d').checked ? '1' : '0'); } catch {}

@@ -81,7 +81,11 @@ prøveversion: 2D-versionen er stadig standard, og alt andet (poster, spørgsmå
 - **Styring bag skulderen og i førsteperson:** træk joysticket op for at gå frem (ned = baglæns) og til siden for at
   dreje. Med to fingre (den anden finger et sted på skærmen) kigger man rundt og op/ned. På computer: ↑/↓ eller W/S
   går, ←/→ eller A/D drejer, og højre museknap (eller shift + træk) kigger rundt. Når koncerten starter, vender man
-  automatisk mod scenen. Man trykker stadig på poster for at åbne dem. Tågen, bommene, standene, scenen, lysguirlanderne, sommerhuset og natten (lygte, mørke, pil mod
+  automatisk mod scenen. Man trykker stadig på poster for at åbne dem.
+- **Minikort** (nederst til venstre, bag skulderen og i førsteperson): drejer med én, så op altid er fremad, og N viser
+  nord. Det viser kun det, man har udforsket, plus de stande, man mangler, holdkammeraterne (prikker) og det næste mål
+  (gul cirkel – ligger målet langt væk, sidder den i kanten og peger). Tryk på minikortet for at se hele
+  oversigtskortet med nord opad og navnene på områderne. Tågen, bommene, standene, scenen, lysguirlanderne, sommerhuset og natten (lygte, mørke, pil mod
   overnatningsstedet) findes også i 3D.
 - På telefoner sænkes opløsningen lidt, så det kører glat.
 
