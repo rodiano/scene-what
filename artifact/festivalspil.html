@@ -522,6 +522,7 @@ label input { margin-top: 6px; font-weight: 400; }
 /* ---- Ægte 3D (Babylon.js) ---- */
 #canvas3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 #canvas.overlay3d { background: transparent; }
+.crop-toon { justify-content: center; margin: 4px 0 8px; }
 
 .net-text { background: #f3edff; border-radius: 12px; padding: 8px 12px; font-size: 14px; margin: 0 0 12px; }
 
@@ -601,6 +602,7 @@ label input { margin-top: 6px; font-weight: 400; }
         <canvas id="cropCanvas" width="480" height="480" aria-label="Flyt og zoom dit billede"></canvas>
         <label class="crop-zoom">🔍 <input type="range" id="cropZoom" min="1" max="4" step="0.01" value="1" /></label>
         <p class="muted small-note">Træk billedet, så dit ansigt fylder cirklen – zoom med skyderen.</p>
+        <label class="toggle-row crop-toon"><input type="checkbox" id="cropToon" checked /> 🎨 Lav billedet om til en tegning</label>
         <div class="row"><button id="cropOk" type="button" class="btn primary">✅ Brug billedet</button><button id="cropCancel" type="button" class="btn">Annuller</button></div>
       </div>
       <div id="webcamBox" class="webcam" hidden>
@@ -7806,28 +7808,74 @@ Bad Bone Indices = `+_;return{skinned:!0,valid:n===0&&o===0&&_===0,report:m}}_ch
 
     // ---------- figurer (spillere og festivalgæster) ----------
     const shadowMat = mat('#000000', { alpha: 0.25 });
-    function headTex(f, photo) {
-      const S = 160;
-      return canvasTex(S, S, (c) => {
-        const r = S / 2 - 8, cx = S / 2, cy = S / 2;
-        c.save();
-        if (photo) {
-          c.fillStyle = f.color; c.beginPath(); c.arc(cx, cy, r + 7, 0, 7); c.fill();
-          c.beginPath(); c.arc(cx, cy, r, 0, 7); c.closePath(); c.fillStyle = '#ddd'; c.fill(); c.clip();
-          c.drawImage(photo, cx - r, cy - r, r * 2, r * 2);
-        } else {
-          const g = c.createRadialGradient(cx - r * 0.3, cy - r * 0.4, 4, cx, cy, r);
-          g.addColorStop(0, lighten(f.color, 0.55)); g.addColorStop(1, lighten(f.color, 0.1));
-          c.beginPath(); c.arc(cx, cy, r, 0, 7); c.closePath(); c.fillStyle = g; c.fill(); c.clip();
-          c.font = `${r * 1.45}px ${EMOJI_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#000';
-          c.fillText(f.avatar || '🙂', cx, cy + r * 0.08);
-        }
-        const hl = c.createRadialGradient(cx - r * 0.4, cy - r * 0.5, 0, cx - r * 0.4, cy - r * 0.5, r * 0.8);
-        hl.addColorStop(0, `rgba(255,255,255,${photo ? 0.25 : 0.45})`); hl.addColorStop(1, 'rgba(255,255,255,0)');
-        c.fillStyle = hl; c.fillRect(0, 0, S, S);
-        c.restore();
-        c.strokeStyle = 'rgba(255,255,255,.95)'; c.lineWidth = 5; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.stroke();
-      }, 'head');
+    // Hovedet er en kugle med et "jordklode-kort" som tekstur: hud hele vejen rundt, hår ovenpå og bagpå
+    // og ansigtet foran (fotoet/tegningen eller et tegnet ansigt). Forsiden (+Z) ligger ved u = FACE_U;
+    // canvas tegnes lodret spejlet, fordi kuglens tekstur har toppen nederst.
+    const FACE_U = 0.75;
+    const SKINS = ['#f6d2b8', '#eec1a0', '#e0aa85', '#c68a62', '#9a6544', '#f3cdb0'];
+    const HAIRS = ['#2b1b12', '#5a3a22', '#8b5a2b', '#d9b26a', '#b8532c', '#1d1d1f', '#6b4a35'];
+    const PANTS = ['#34406b', '#2f3a4a', '#4a3b2f', '#3d5a40', '#25272e', '#5b4a6e'];
+    const strHash = (s) => { let x = 2166136261; for (const ch of String(s)) { x ^= ch.codePointAt(0); x = Math.imul(x, 16777619); } return x >>> 0; };
+    const pick = (arr, id, salt) => arr[strHash(id + salt) % arr.length];
+    // gennemsnitsfarve i et område af et billede (til hud og hår, så hovedet passer til fotoet)
+    function avgColor(img, fx, fy, fw, fh) {
+      try {
+        const c = document.createElement('canvas'); c.width = c.height = 8;
+        const x = c.getContext('2d', { willReadFrequently: true }); const w = img.naturalWidth || img.width, hh = img.naturalHeight || img.height;
+        x.drawImage(img, fx * w, fy * hh, fw * w, fh * hh, 0, 0, 8, 8);
+        const d = x.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0;
+        for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+        const n = d.length / 4, hx = (v) => Math.round(v / n).toString(16).padStart(2, '0');
+        return '#' + hx(r) + hx(g) + hx(b);
+      } catch { return null; }
+    }
+    function paintHead(c, W2, H2, look, photo) {
+      c.fillStyle = look.skin; c.fillRect(0, 0, W2, H2);
+      // hår: helt foran ved panden, længere ned i nakken
+      c.fillStyle = look.hair; c.beginPath(); c.moveTo(0, 0);
+      for (let i = 0; i <= 64; i++) {
+        const u = i / 64, back = (1 - Math.cos(2 * Math.PI * (u - FACE_U))) / 2;
+        c.lineTo(u * W2, (0.26 + 0.36 * Math.pow(back, 1.4)) * H2);
+      }
+      c.lineTo(W2, 0); c.closePath(); c.fill();
+      const cx = FACE_U * W2, cy = 0.52 * H2;
+      if (photo) {
+        // fotoet/tegningen som ansigt med blød kant, så det glider over i hud og hår
+        const S = Math.round(0.74 * H2), tmp = document.createElement('canvas'); tmp.width = tmp.height = S;
+        const t2 = tmp.getContext('2d');
+        t2.drawImage(photo, 0, 0, S, S);
+        const g = t2.createRadialGradient(S / 2, S / 2, S * 0.2, S / 2, S / 2, S / 2);
+        g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.62, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        t2.globalCompositeOperation = 'destination-in'; t2.fillStyle = g; t2.fillRect(0, 0, S, S);
+        c.drawImage(tmp, cx - S / 2, cy - S / 2 - 0.04 * H2);
+        return;
+      }
+      // tegnet ansigt: øjne med glimt, bryn, kinder og smil
+      const U = W2 / 100, V = H2 / 100; // 1 % af teksturen
+      for (const s of [-1, 1]) {
+        const ex = cx + s * 4.6 * U, ey = cy - 1 * V;
+        c.fillStyle = '#fff'; c.beginPath(); c.ellipse(ex, ey, 2.4 * U, 6.5 * V, 0, 0, 7); c.fill();
+        c.fillStyle = '#2a1d1a'; c.beginPath(); c.ellipse(ex + s * 0.2 * U, ey + 1 * V, 1.6 * U, 4.4 * V, 0, 0, 7); c.fill();
+        c.fillStyle = '#fff'; c.beginPath(); c.ellipse(ex - 0.5 * U, ey - 1.4 * V, 0.55 * U, 1.4 * V, 0, 0, 7); c.fill();
+        c.strokeStyle = look.hair; c.lineWidth = 1.6 * V; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(ex - 2.2 * U, ey - 9.5 * V); c.quadraticCurveTo(ex, ey - 11.5 * V, ex + 2.2 * U, ey - 9.8 * V); c.stroke();
+        c.fillStyle = 'rgba(255,110,120,.35)'; c.beginPath(); c.ellipse(cx + s * 7.5 * U, cy + 7 * V, 2.3 * U, 3.6 * V, 0, 0, 7); c.fill();
+      }
+      c.strokeStyle = '#7a2e2e'; c.lineWidth = 1.5 * V; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(cx - 3.5 * U, cy + 10 * V); c.quadraticCurveTo(cx, cy + 16 * V, cx + 3.5 * U, cy + 10 * V); c.stroke();
+    }
+    const headCache = new Map();
+    // lit = påvirkes af lyset (så kuglen ser rund ud); returnerer { m, owned } – owned = skal smides væk ved skift
+    function headMat(id, d, photo) {
+      if (photo) {
+        const look = { skin: avgColor(photo, 0.38, 0.5, 0.24, 0.18) || pick(SKINS, id, 's'), hair: avgColor(photo, 0.32, 0.1, 0.36, 0.1) || pick(HAIRS, id, 'h') };
+        const tex = canvasTex(512, 256, (c, w, hh) => { c.translate(0, hh); c.scale(1, -1); paintHead(c, w, hh, look, photo); }, 'head');
+        return { m: texMat(tex, { unlit: false, alpha: false }), owned: true };
+      }
+      const look = { skin: pick(SKINS, id, 's'), hair: pick(HAIRS, id, 'h') };
+      const key = look.skin + look.hair;
+      if (!headCache.has(key)) headCache.set(key, texMat(canvasTex(256, 128, (c, w, hh) => { c.translate(0, hh); c.scale(1, -1); paintHead(c, w, hh, look, null); }, 'head'), { unlit: false, alpha: false }));
+      return { m: headCache.get(key), owned: false };
     }
     function tagTex(label, me) {
       const c0 = document.createElement('canvas').getContext('2d');
@@ -7847,17 +7895,41 @@ Bad Bone Indices = `+_;return{skinned:!0,valid:n===0&&o===0&&_===0,report:m}}_ch
       const n = parseInt(m[1], 16), f = (c) => Math.round(amt >= 0 ? c + (255 - c) * amt : c * (1 + amt));
       return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`;
     }
+    // En lille figur: ben og arme, der svinger, en krop i spillerens farve, et rundt hoved med ansigt
+    // og emojien trykt på trøjen. Figuren vender den vej, den går.
+    const HIP = 0.34, SHOULDER = 0.7, HEAD_Y = 0.95, HEAD_R = 0.2;
+    const DIR_YAW = { down: Math.PI, up: 0, left: -Math.PI / 2, right: Math.PI / 2 };
+    function limb(name, parent, x, y, radius, len, m) {
+      const piv = new B.TransformNode(name + 'P', scene); piv.parent = parent; piv.position.set(x, y, 0);
+      const mesh = B.MeshBuilder.CreateCapsule(name, { radius, height: len, tessellation: 8, subdivisions: 1 }, scene);
+      mesh.parent = piv; mesh.position.y = -len / 2 + radius * 0.6; mesh.isPickable = false; mesh.material = m;
+      return { piv, mesh };
+    }
     function makeFigure(id, isPlayer) {
       const root = new B.TransformNode('fig' + id, scene);
-      const body = B.MeshBuilder.CreateCapsule('body', { radius: 0.17, height: 0.55, tessellation: 10, subdivisions: 2 }, scene);
-      body.parent = root; body.position.y = 0.3; body.isPickable = false;
-      const head = billboard('head', 0.5, null, root); head.position.y = 0.78;
-      const shadow = B.MeshBuilder.CreateDisc('shadow', { radius: 0.26, tessellation: 18 }, scene);
+      const turn = new B.TransformNode('turn', scene); turn.parent = root;
+      const bodyN = new B.TransformNode('bodyN', scene); bodyN.parent = turn;
+      const pants = mat(pick(PANTS, id, 'p'));
+      const legL = limb('legL', bodyN, -0.075, HIP, 0.06, 0.36, pants), legR = limb('legR', bodyN, 0.075, HIP, 0.06, 0.36, pants);
+      const body = B.MeshBuilder.CreateCapsule('body', { radius: 0.16, height: 0.46, tessellation: 12, subdivisions: 2 }, scene);
+      body.parent = bodyN; body.position.y = 0.53; body.scaling.z = 0.78; body.isPickable = false;
+      const skin = mat(pick(SKINS, id, 's'));
+      const armL = limb('armL', bodyN, -0.2, SHOULDER, 0.048, 0.34, skin), armR = limb('armR', bodyN, 0.2, SHOULDER, 0.048, 0.34, skin);
+      const headN = new B.TransformNode('headN', scene); headN.parent = bodyN; headN.position.y = HEAD_Y;
+      const head = B.MeshBuilder.CreateSphere('head', { diameter: HEAD_R * 2, segments: 14 }, scene);
+      head.parent = headN; head.isPickable = false;
+      let chest = null;
+      if (isPlayer) { // emojien på trøjen (vender fremad)
+        chest = B.MeshBuilder.CreatePlane('chest', { size: 0.15 }, scene);
+        chest.parent = bodyN; chest.position.set(0, 0.57, 0.128); chest.rotation.y = Math.PI; chest.isPickable = false;
+      }
+      const shadow = B.MeshBuilder.CreateDisc('shadow', { radius: 0.24, tessellation: 18 }, scene);
       shadow.rotation.x = Math.PI / 2; shadow.position.y = 0.01; shadow.material = shadowMat; shadow.parent = root; shadow.isPickable = false;
-      const emote = billboard('emote', 0.42, null, root); emote.position.y = 1.35; emote.isVisible = false;
-      let tag = null, ring = null;
-      if (isPlayer) { tag = billboard('tag', 1, null, root); tag.scaling = V3(1.6, 0.2, 1); tag.position.y = 1.18; }
-      return { root, body, head, shadow, emote, tag, ring, key: '', tagKey: '', emoteKey: '' };
+      const emote = billboard('emote', 0.42, null, root); emote.position.y = 1.5; emote.isVisible = false;
+      let tag = null;
+      if (isPlayer) { tag = billboard('tag', 1, null, root); tag.scaling = V3(1.6, 0.2, 1); tag.position.y = 1.3; }
+      const parts = [legL.mesh, legR.mesh, armL.mesh, armR.mesh, body, head, chest, tag].filter(Boolean);
+      return { id, root, turn, bodyN, legL, legR, armL, armR, body, head, headN, chest, shadow, emote, tag, parts, key: '', tagKey: '', emoteKey: '', headOwned: false, yaw: null, lx: null, ly: null, lt: 0 };
     }
     const figs = new Map();
     const tents = new Map(); // sovende spillere i telt
@@ -7866,39 +7938,65 @@ Bad Bone Indices = `+_;return{skinned:!0,valid:n===0&&o===0&&_===0,report:m}}_ch
 
     function updateFigure(f, d, t, isMe) {
       const photo = d.photo || null;
-      const key = (photo ? photo.src.length + ':' + photo.src.slice(-24) : d.avatar) + '|' + d.color;
+      const key = (photo ? photo.src.length + ':' + photo.src.slice(-24) : '') + '|' + d.avatar + '|' + d.color;
       if (f.key !== key) {
         f.key = key;
-        if (f.head.material) { f.head.material.diffuseTexture?.dispose(); f.head.material.dispose(); }
-        f.head.material = texMat(headTex(d, photo));
+        if (f.headOwned && f.head.material) { f.head.material.diffuseTexture?.dispose(); f.head.material.dispose(); }
+        const hm = headMat(f.id, d, photo); f.head.material = hm.m; f.headOwned = hm.owned;
+        // forsiden (u = FACE_U) skal pege fremad (+Z)
+        f.head.rotation.y = Math.PI / 2 - FACE_U * 2 * Math.PI + Math.PI;
         f.body.material = mat(d.color);
-        f.head.scaling = photo ? V3(1.25, 1.25, 1) : V3(1, 1, 1);
-        f.head.position.y = photo ? 0.86 : 0.78;
+        if (f.chest) f.chest.material = emojiTex(d.avatar || '🙂');
       }
       if (f.tag) {
         const label = (d.admin ? '🛠️ ' : '') + d.name;
         const tk = label + (isMe ? '|me' : '');
         if (f.tagKey !== tk) { f.tagKey = tk; if (f.tag.material) { f.tag.material.diffuseTexture?.dispose(); f.tag.material.dispose(); } f.tag.material = tagTex(label, isMe); }
-        f.tag.position.y = photo ? 1.28 : 1.18;
       }
-      const sc = d.scale || 1;
+      // retning: følg bevægelsen (blødt), ellers den vej man sidst gik
+      if (f.yaw === null) f.yaw = DIR_YAW[d.dir] ?? Math.PI;
+      const dts = f.lt ? Math.min(0.25, (t - f.lt) / 1000) : 0.016; f.lt = t;
+      if (f.lx !== null) {
+        const dx = d.x - f.lx, dy = d.y - f.ly;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > 1e-6 && d2 < 2.25) { // store hop (fx teleport) drejer ikke figuren
+          let target = Math.atan2(dx, -dy), diff = target - f.yaw; diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          f.yaw += diff * (1 - Math.exp(-dts * 14)); // samme drejehastighed uanset billeder pr. sekund
+        }
+      }
+      f.lx = d.x; f.ly = d.y;
+      f.turn.rotation.y = f.yaw;
+
+      const sc = d.scale || 1, ph = d.phase || 0;
       const dancing = !d.moving && d.dance;
-      const beat = (t + (d.phase || 0)) * Math.PI / 470;
-      const bob = d.moving ? Math.abs(Math.sin(t / 110 + (d.phase || 0))) * 0.08 : dancing ? Math.abs(Math.sin(beat)) * 0.12 : Math.sin(t / 650 + d.x) * 0.015;
+      const beat = (t + ph) * Math.PI / 470; // 128 bpm
       f.root.position.set(d.x, 0, -d.y);
       f.root.scaling.set(sc, sc, sc);
-      f.body.position.y = 0.3 + bob;
-      f.head.position.y = (photo ? 0.86 : 0.78) + bob;
-      const lean = d.moving ? (d.dir === 'left' ? 0.12 : d.dir === 'right' ? -0.12 : 0) : dancing ? Math.sin(beat / 2) * 0.15 : 0;
-      f.body.rotation.z += (lean - f.body.rotation.z) * 0.2;
+      let bob, legA = 0, armA = 0, armUp = 0, headTilt = 0, headTurn = 0, lean = 0;
+      if (d.moving) {
+        const s = Math.sin(t / 120 + ph);
+        bob = Math.abs(Math.cos(t / 120 + ph)) * 0.045; legA = s * 0.7; armA = -s * 0.6; lean = 0.08;
+      } else if (dancing) {
+        bob = Math.abs(Math.sin(beat)) * 0.11; armUp = 2.5 + Math.sin(beat) * 0.35; headTilt = Math.sin(beat / 2) * 0.18; legA = Math.sin(beat) * 0.12;
+      } else { // står stille: trækker vejret og kigger lidt rundt
+        bob = Math.sin(t / 650 + ph) * 0.008; armA = Math.sin(t / 900 + ph) * 0.05; headTurn = Math.sin(t / 2300 + ph) * 0.35 + Math.sin(t / 900 + ph * 2) * 0.08;
+      }
+      f.bodyN.position.y = bob;
+      f.bodyN.rotation.x = lean;
+      f.legL.piv.rotation.x = legA; f.legR.piv.rotation.x = -legA;
+      f.armL.piv.rotation.x = armA; f.armR.piv.rotation.x = -armA;
+      f.armL.piv.rotation.z = -(0.12 + armUp); f.armR.piv.rotation.z = 0.12 + armUp;
+      f.headN.rotation.z = headTilt; f.headN.rotation.y = headTurn;
+      f.body.scaling.y = 1 + Math.sin(t / 650 + ph) * 0.012;
+      if (f.tag) f.tag.position.y = 1.3 + bob;
       const vis = d.alpha ?? 1;
-      for (const m of [f.body, f.head, f.tag]) if (m) m.visibility = vis;
+      for (const m of f.parts) m.visibility = vis;
       const em = d.emote;
       if (em && em.until > t) {
         if (f.emoteKey !== em.e) { f.emoteKey = em.e; f.emote.material = emojiTex(em.e, true); }
         const k = Math.max(0.05, Math.min(1, (t - em.at) / 180));
         f.emote.isVisible = true; f.emote.scaling.set(k, k, k);
-        f.emote.position.y = (photo ? 1.55 : 1.42) + bob;
+        f.emote.position.y = 1.55 + bob;
         f.emote.visibility = Math.max(0, Math.min(1, (em.until - t) / 400));
       } else f.emote.isVisible = false;
     }
@@ -8975,6 +9073,54 @@ function toAvatarData(source, sw, sh, mirror = false) {
   for (const q of [0.78, 0.62, 0.48, 0.35]) { const d = cv.toDataURL('image/jpeg', q); if (d.length <= 14000) return d; }
   return null;
 }
+// Gør et foto til en tegning: bløde farveflader (Kuwahara-filter), færre toner, lidt kraftigere farver og mørke konturer
+function toonify(cv, passes = 2) {
+  const N = cv.width, M = cv.height, c = cv.getContext('2d');
+  const img = c.getImageData(0, 0, N, M), P = N * M;
+  let d = img.data;
+  for (let pass = 0; pass < passes; pass++) {
+  const W1 = N + 1, I = (x, y) => y * W1 + x;
+  // summerede tabeller, så hvert felts gennemsnit og varians kan slås op hurtigt
+  const SR = new Float64Array(W1 * (M + 1)), SG = new Float64Array(SR.length), SB = new Float64Array(SR.length), SL = new Float64Array(SR.length), SQ = new Float64Array(SR.length);
+  for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) {
+    const i = (y * N + x) * 4, r = d[i], g = d[i + 1], b = d[i + 2], l = 0.299 * r + 0.587 * g + 0.114 * b;
+    const a = I(x + 1, y + 1), up = I(x + 1, y), lf = I(x, y + 1), ul = I(x, y);
+    SR[a] = r + SR[up] + SR[lf] - SR[ul]; SG[a] = g + SG[up] + SG[lf] - SG[ul]; SB[a] = b + SB[up] + SB[lf] - SB[ul];
+    SL[a] = l + SL[up] + SL[lf] - SL[ul]; SQ[a] = l * l + SQ[up] + SQ[lf] - SQ[ul];
+  }
+  const sum = (S, x0, y0, x1, y1) => S[I(x1 + 1, y1 + 1)] - S[I(x0, y1 + 1)] - S[I(x1 + 1, y0)] + S[I(x0, y0)];
+  const out = new Uint8ClampedArray(d.length), R = Math.max(2, Math.round(N / 110));
+  for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) {
+    let best = Infinity, br = 0, bg = 0, bb = 0;
+    for (const [qx, qy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const x0 = Math.max(0, qx < 0 ? x - R : x), x1 = Math.min(N - 1, qx < 0 ? x : x + R);
+      const y0 = Math.max(0, qy < 0 ? y - R : y), y1 = Math.min(M - 1, qy < 0 ? y : y + R);
+      const n = (x1 - x0 + 1) * (y1 - y0 + 1), m = sum(SL, x0, y0, x1, y1) / n, v = sum(SQ, x0, y0, x1, y1) / n - m * m;
+      if (v < best) { best = v; br = sum(SR, x0, y0, x1, y1) / n; bg = sum(SG, x0, y0, x1, y1) / n; bb = sum(SB, x0, y0, x1, y1) / n; }
+    }
+    // færre lystoner og lidt mere farve (kun i sidste gennemløb)
+    if (pass < passes - 1) { const o = (y * N + x) * 4; out[o] = br; out[o + 1] = bg; out[o + 2] = bb; out[o + 3] = 255; continue; }
+    const l = 0.299 * br + 0.587 * bg + 0.114 * bb, lq = Math.round((l / 255) * 7) / 7 * 255, k = l > 1 ? (0.65 * l + 0.35 * lq) / l : 1;
+    let r = br * k, g = bg * k, b = bb * k; const gray = (r + g + b) / 3;
+    r = gray + (r - gray) * 1.25 + 6; g = gray + (g - gray) * 1.25 + 4; b = gray + (b - gray) * 1.25;
+    const o = (y * N + x) * 4; out[o] = r; out[o + 1] = g; out[o + 2] = b; out[o + 3] = 255;
+  }
+  d = out;
+  }
+  const out = d;
+  // konturer (Sobel på det udglattede billede)
+  const lum = new Float32Array(P);
+  for (let i = 0; i < P; i++) lum[i] = 0.299 * out[i * 4] + 0.587 * out[i * 4 + 1] + 0.114 * out[i * 4 + 2];
+  const L = (x, y) => lum[Math.min(M - 1, Math.max(0, y)) * N + Math.min(N - 1, Math.max(0, x))];
+  for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) {
+    const gx = L(x + 1, y - 1) + 2 * L(x + 1, y) + L(x + 1, y + 1) - L(x - 1, y - 1) - 2 * L(x - 1, y) - L(x - 1, y + 1);
+    const gy = L(x - 1, y + 1) + 2 * L(x, y + 1) + L(x + 1, y + 1) - L(x - 1, y - 1) - 2 * L(x, y - 1) - L(x + 1, y - 1);
+    const a = Math.max(0, Math.min(1, (Math.hypot(gx, gy) - 90) / 110)) * 0.82;
+    if (a > 0) { const o = (y * N + x) * 4; out[o] = out[o] * (1 - a) + 38 * a; out[o + 1] = out[o + 1] * (1 - a) + 24 * a; out[o + 2] = out[o + 2] * (1 - a) + 36 * a; }
+  }
+  img.data.set(out); c.putImageData(img, 0, 0);
+  return cv;
+}
 // Billed-editor: man trækker og zoomer selv ansigtet på plads i cirklen
 function openCropper(source, sw, sh, mirror, onDone) {
   const cv = $('cropCanvas'), c = cv.getContext('2d'), N = cv.width, R = N * 0.46;
@@ -9011,10 +9157,17 @@ function openCropper(source, sw, sh, mirror, onDone) {
   cv.onpointerup = cv.onpointercancel = () => { drag = null; };
   cv.onwheel = (e) => { e.preventDefault(); st.zoom = Math.max(1, Math.min(4, st.zoom * (e.deltaY < 0 ? 1.08 : 0.93))); $('cropZoom').value = st.zoom; paint(); };
   $('cropZoom').value = 1;
+  try { $('cropToon').checked = localStorage.getItem('festival:toon') !== '0'; } catch {}
   $('cropZoom').oninput = () => { st.zoom = Number($('cropZoom').value); paint(); };
   $('cropOk').onclick = () => {
+    const toon = $('cropToon').checked;
+    try { localStorage.setItem('festival:toon', toon ? '1' : '0'); } catch {}
     const out = document.createElement('canvas'); out.width = out.height = 160;
-    drawTo(out.getContext('2d'), 160);
+    if (toon) { // tegnes i dobbelt størrelse og skaleres ned, så stregerne bliver fine
+      const big = document.createElement('canvas'); big.width = big.height = 320;
+      drawTo(big.getContext('2d'), 320); toonify(big);
+      const oc = out.getContext('2d'); oc.imageSmoothingQuality = 'high'; oc.drawImage(big, 0, 0, 160, 160);
+    } else drawTo(out.getContext('2d'), 160);
     let d = null;
     for (const q of [0.8, 0.66, 0.52, 0.4]) { const x = out.toDataURL('image/jpeg', q); if (x.length <= 14000) { d = x; break; } }
     $('cropBox').hidden = true;
@@ -10828,15 +10981,24 @@ function drawFigure(f, t) {
   ctx.fillStyle = shade(f.color, -0.55);
   roundRect(-6 + step * 1.5, -7, 5, 8 - Math.max(0, step) * 2, 2.5); ctx.fill();
   roundRect(1 - step * 1.5, -7, 5, 8 - Math.max(0, -step) * 2, 2.5); ctx.fill();
+  ctx.fillStyle = '#2a2230'; // sko
+  roundRect(-7 + step * 1.5, -1.5 - Math.max(0, step) * 2, 6.5, 3, 1.5); ctx.fill();
+  roundRect(0.5 - step * 1.5, -1.5 - Math.max(0, -step) * 2, 6.5, 3, 1.5); ctx.fill();
   ctx.translate(0, -bob);
   const g = ctx.createLinearGradient(-9, 0, 9, 0);
   g.addColorStop(0, shade(f.color, 0.35)); g.addColorStop(0.45, f.color); g.addColorStop(1, shade(f.color, -0.35));
   ctx.fillStyle = g; roundRect(-9, -21, 18, 17, 8); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.25)'; roundRect(-6, -19, 4, 9, 2); ctx.fill();
-  if (dancing) { // armene i vejret
-    ctx.strokeStyle = shade(f.color, -0.2); ctx.lineWidth = 3.2; ctx.lineCap = 'round';
-    const a = Math.sin(beat) * 0.35;
-    ctx.beginPath(); ctx.moveTo(-8, -17); ctx.lineTo(-13 - a * 4, -30); ctx.moveTo(8, -17); ctx.lineTo(13 - a * 4, -30); ctx.stroke();
+  // arme med hænder: i vejret når man danser, ellers svinger de i takt med benene
+  {
+    const skin = f.skin || '#eec1a0';
+    let lx, ly, rx, ry;
+    if (dancing) { const a = Math.sin(beat) * 0.35; lx = -13 - a * 4; ly = -31; rx = 13 - a * 4; ry = -31; }
+    else { const sw = step * 3.2; lx = -11 - Math.abs(sw) * 0.2; ly = -7 + sw; rx = 11 + Math.abs(sw) * 0.2; ry = -7 - sw; }
+    ctx.strokeStyle = shade(f.color, -0.15); ctx.lineWidth = 3.6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-7.5, -17); ctx.lineTo(lx, ly); ctx.moveTo(7.5, -17); ctx.lineTo(rx, ry); ctx.stroke();
+    ctx.fillStyle = skin;
+    ctx.beginPath(); ctx.arc(lx, ly, 2.4, 0, 7); ctx.arc(rx, ry, 2.4, 0, 7); ctx.fill();
   }
   const r = f.photoImg ? 16 : 12;
   drawHead(f, 0, -21 - r + 3, r, f.dir === 'left');

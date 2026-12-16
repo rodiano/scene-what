@@ -45,8 +45,12 @@ Indstilles i `config/festival.json` under `gift`:
 **Billede af sig selv:** På "Lav din festivalgænger" kan man trykke **📸 Tag et billede**. På mobil åbner det
 frontkameraet, på computer kan man vælge et billede eller trykke **💻 Brug webkamera**. Derefter vises en lille
 editor, hvor man trækker og zoomer, så ansigtet fylder cirklen. Billedet gemmes i 160×160 (ca. 4-10 KB) og bliver
-figurens hoved – en "bobblehead" med ring i spillerens farve – og vises også på holdlisten og i pilene mod
-medspillere. Det huskes på enheden til næste gang, og man kan fjerne det igen.
+figurens ansigt og vises også på holdlisten og i pilene mod medspillere. Det huskes på enheden til næste gang, og man
+kan fjerne det igen.
+
+- **🎨 Lav billedet om til en tegning** (flueben i editoren, slået til som standard): billedet gøres til en
+  illustration med bløde farveflader, lidt kraftigere farver og mørke konturer, så det passer til spillets tegnede
+  stil. Det sker på telefonen, før billedet sendes. Fjern fluebenet for at bruge det almindelige foto. Valget huskes.
 
 - Billedet deles kun med holdet i det aktuelle spil. Node-serveren gemmer det kun i hukommelsen, så længe
   spillet findes.
@@ -59,8 +63,14 @@ medspillere. Det huskes på enheden til næste gang, og man kan fjerne det igen.
   gennem perspektivet. Kan slås fra i hold-vinduet (👥 → "3D-kamera"), fx hvis en ældre telefon bliver langsom.
 - Træer, boder, hegn, biler, telte, stande, scene og huse har højde, lys fra øverste venstre hjørne og slagskygger,
   og man går *bag* dem.
-- Spillerne er små 3D-figurer med krop, ben, der går, og et kugleformet hoved (selfie eller emoji) med lys og
-  skygge. Ens egen figur har en lysende ring om fødderne.
+- Spillerne er små 3D-figurer med krop, ben og sko, arme med hænder, der svinger, når man går (og ryger i vejret,
+  når man danser), og et kugleformet hoved (selfie eller emoji) med lys og skygge. Ens egen figur har en lysende ring
+  om fødderne.
+- **I ægte 3D** (se næste afsnit) er figurerne rigtige 3D-dukker: ben og arme svinger, når de går, de vender den vej,
+  de går, trækker vejret og kigger lidt rundt, når de står stille, og danser med armene i vejret. Hovedet er en
+  kugle med hår ovenpå og bagpå og ansigtet foran: ens billede (eller tegning) sidder som ansigt på kuglen, og hud- og
+  hårfarven hentes fra billedet, så det glider sammen. Uden billede får figuren et tegnet ansigt, og emojien sidder
+  på trøjen. Festivalgæsterne er de samme dukker med tegnede ansigter.
 - Over hele billedet ligger sollys, dis mod "horisonten" og en let vignet.
 
 ## Ægte 3D (prøveversion, Babylon.js)

@@ -138,6 +138,54 @@ function toAvatarData(source, sw, sh, mirror = false) {
   for (const q of [0.78, 0.62, 0.48, 0.35]) { const d = cv.toDataURL('image/jpeg', q); if (d.length <= 14000) return d; }
   return null;
 }
+// Gør et foto til en tegning: bløde farveflader (Kuwahara-filter), færre toner, lidt kraftigere farver og mørke konturer
+function toonify(cv, passes = 2) {
+  const N = cv.width, M = cv.height, c = cv.getContext('2d');
+  const img = c.getImageData(0, 0, N, M), P = N * M;
+  let d = img.data;
+  for (let pass = 0; pass < passes; pass++) {
+  const W1 = N + 1, I = (x, y) => y * W1 + x;
+  // summerede tabeller, så hvert felts gennemsnit og varians kan slås op hurtigt
+  const SR = new Float64Array(W1 * (M + 1)), SG = new Float64Array(SR.length), SB = new Float64Array(SR.length), SL = new Float64Array(SR.length), SQ = new Float64Array(SR.length);
+  for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) {
+    const i = (y * N + x) * 4, r = d[i], g = d[i + 1], b = d[i + 2], l = 0.299 * r + 0.587 * g + 0.114 * b;
+    const a = I(x + 1, y + 1), up = I(x + 1, y), lf = I(x, y + 1), ul = I(x, y);
+    SR[a] = r + SR[up] + SR[lf] - SR[ul]; SG[a] = g + SG[up] + SG[lf] - SG[ul]; SB[a] = b + SB[up] + SB[lf] - SB[ul];
+    SL[a] = l + SL[up] + SL[lf] - SL[ul]; SQ[a] = l * l + SQ[up] + SQ[lf] - SQ[ul];
+  }
+  const sum = (S, x0, y0, x1, y1) => S[I(x1 + 1, y1 + 1)] - S[I(x0, y1 + 1)] - S[I(x1 + 1, y0)] + S[I(x0, y0)];
+  const out = new Uint8ClampedArray(d.length), R = Math.max(2, Math.round(N / 110));
+  for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) {
+    let best = Infinity, br = 0, bg = 0, bb = 0;
+    for (const [qx, qy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const x0 = Math.max(0, qx < 0 ? x - R : x), x1 = Math.min(N - 1, qx < 0 ? x : x + R);
+      const y0 = Math.max(0, qy < 0 ? y - R : y), y1 = Math.min(M - 1, qy < 0 ? y : y + R);
+      const n = (x1 - x0 + 1) * (y1 - y0 + 1), m = sum(SL, x0, y0, x1, y1) / n, v = sum(SQ, x0, y0, x1, y1) / n - m * m;
+      if (v < best) { best = v; br = sum(SR, x0, y0, x1, y1) / n; bg = sum(SG, x0, y0, x1, y1) / n; bb = sum(SB, x0, y0, x1, y1) / n; }
+    }
+    // færre lystoner og lidt mere farve (kun i sidste gennemløb)
+    if (pass < passes - 1) { const o = (y * N + x) * 4; out[o] = br; out[o + 1] = bg; out[o + 2] = bb; out[o + 3] = 255; continue; }
+    const l = 0.299 * br + 0.587 * bg + 0.114 * bb, lq = Math.round((l / 255) * 7) / 7 * 255, k = l > 1 ? (0.65 * l + 0.35 * lq) / l : 1;
+    let r = br * k, g = bg * k, b = bb * k; const gray = (r + g + b) / 3;
+    r = gray + (r - gray) * 1.25 + 6; g = gray + (g - gray) * 1.25 + 4; b = gray + (b - gray) * 1.25;
+    const o = (y * N + x) * 4; out[o] = r; out[o + 1] = g; out[o + 2] = b; out[o + 3] = 255;
+  }
+  d = out;
+  }
+  const out = d;
+  // konturer (Sobel på det udglattede billede)
+  const lum = new Float32Array(P);
+  for (let i = 0; i < P; i++) lum[i] = 0.299 * out[i * 4] + 0.587 * out[i * 4 + 1] + 0.114 * out[i * 4 + 2];
+  const L = (x, y) => lum[Math.min(M - 1, Math.max(0, y)) * N + Math.min(N - 1, Math.max(0, x))];
+  for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) {
+    const gx = L(x + 1, y - 1) + 2 * L(x + 1, y) + L(x + 1, y + 1) - L(x - 1, y - 1) - 2 * L(x - 1, y) - L(x - 1, y + 1);
+    const gy = L(x - 1, y + 1) + 2 * L(x, y + 1) + L(x + 1, y + 1) - L(x - 1, y - 1) - 2 * L(x, y - 1) - L(x + 1, y - 1);
+    const a = Math.max(0, Math.min(1, (Math.hypot(gx, gy) - 90) / 110)) * 0.82;
+    if (a > 0) { const o = (y * N + x) * 4; out[o] = out[o] * (1 - a) + 38 * a; out[o + 1] = out[o + 1] * (1 - a) + 24 * a; out[o + 2] = out[o + 2] * (1 - a) + 36 * a; }
+  }
+  img.data.set(out); c.putImageData(img, 0, 0);
+  return cv;
+}
 // Billed-editor: man trækker og zoomer selv ansigtet på plads i cirklen
 function openCropper(source, sw, sh, mirror, onDone) {
   const cv = $('cropCanvas'), c = cv.getContext('2d'), N = cv.width, R = N * 0.46;
@@ -174,10 +222,17 @@ function openCropper(source, sw, sh, mirror, onDone) {
   cv.onpointerup = cv.onpointercancel = () => { drag = null; };
   cv.onwheel = (e) => { e.preventDefault(); st.zoom = Math.max(1, Math.min(4, st.zoom * (e.deltaY < 0 ? 1.08 : 0.93))); $('cropZoom').value = st.zoom; paint(); };
   $('cropZoom').value = 1;
+  try { $('cropToon').checked = localStorage.getItem('festival:toon') !== '0'; } catch {}
   $('cropZoom').oninput = () => { st.zoom = Number($('cropZoom').value); paint(); };
   $('cropOk').onclick = () => {
+    const toon = $('cropToon').checked;
+    try { localStorage.setItem('festival:toon', toon ? '1' : '0'); } catch {}
     const out = document.createElement('canvas'); out.width = out.height = 160;
-    drawTo(out.getContext('2d'), 160);
+    if (toon) { // tegnes i dobbelt størrelse og skaleres ned, så stregerne bliver fine
+      const big = document.createElement('canvas'); big.width = big.height = 320;
+      drawTo(big.getContext('2d'), 320); toonify(big);
+      const oc = out.getContext('2d'); oc.imageSmoothingQuality = 'high'; oc.drawImage(big, 0, 0, 160, 160);
+    } else drawTo(out.getContext('2d'), 160);
     let d = null;
     for (const q of [0.8, 0.66, 0.52, 0.4]) { const x = out.toDataURL('image/jpeg', q); if (x.length <= 14000) { d = x; break; } }
     $('cropBox').hidden = true;
@@ -1991,15 +2046,24 @@ function drawFigure(f, t) {
   ctx.fillStyle = shade(f.color, -0.55);
   roundRect(-6 + step * 1.5, -7, 5, 8 - Math.max(0, step) * 2, 2.5); ctx.fill();
   roundRect(1 - step * 1.5, -7, 5, 8 - Math.max(0, -step) * 2, 2.5); ctx.fill();
+  ctx.fillStyle = '#2a2230'; // sko
+  roundRect(-7 + step * 1.5, -1.5 - Math.max(0, step) * 2, 6.5, 3, 1.5); ctx.fill();
+  roundRect(0.5 - step * 1.5, -1.5 - Math.max(0, -step) * 2, 6.5, 3, 1.5); ctx.fill();
   ctx.translate(0, -bob);
   const g = ctx.createLinearGradient(-9, 0, 9, 0);
   g.addColorStop(0, shade(f.color, 0.35)); g.addColorStop(0.45, f.color); g.addColorStop(1, shade(f.color, -0.35));
   ctx.fillStyle = g; roundRect(-9, -21, 18, 17, 8); ctx.fill();
   ctx.fillStyle = 'rgba(255,255,255,.25)'; roundRect(-6, -19, 4, 9, 2); ctx.fill();
-  if (dancing) { // armene i vejret
-    ctx.strokeStyle = shade(f.color, -0.2); ctx.lineWidth = 3.2; ctx.lineCap = 'round';
-    const a = Math.sin(beat) * 0.35;
-    ctx.beginPath(); ctx.moveTo(-8, -17); ctx.lineTo(-13 - a * 4, -30); ctx.moveTo(8, -17); ctx.lineTo(13 - a * 4, -30); ctx.stroke();
+  // arme med hænder: i vejret når man danser, ellers svinger de i takt med benene
+  {
+    const skin = f.skin || '#eec1a0';
+    let lx, ly, rx, ry;
+    if (dancing) { const a = Math.sin(beat) * 0.35; lx = -13 - a * 4; ly = -31; rx = 13 - a * 4; ry = -31; }
+    else { const sw = step * 3.2; lx = -11 - Math.abs(sw) * 0.2; ly = -7 + sw; rx = 11 + Math.abs(sw) * 0.2; ry = -7 - sw; }
+    ctx.strokeStyle = shade(f.color, -0.15); ctx.lineWidth = 3.6; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-7.5, -17); ctx.lineTo(lx, ly); ctx.moveTo(7.5, -17); ctx.lineTo(rx, ry); ctx.stroke();
+    ctx.fillStyle = skin;
+    ctx.beginPath(); ctx.arc(lx, ly, 2.4, 0, 7); ctx.arc(rx, ry, 2.4, 0, 7); ctx.fill();
   }
   const r = f.photoImg ? 16 : 12;
   drawHead(f, 0, -21 - r + 3, r, f.dir === 'left');
