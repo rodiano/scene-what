@@ -700,6 +700,7 @@ function updateHud() {
 
 function updateStageBanner() {
   const me = G.players.get(G.pid);
+  if (!G3D && !G.finale && mySolved().has('finale')) prefetch3D();
   const el = $('stageBanner');
   if (!me || G.finale || !G.me || !(mySolved().has('finale') && inRect(STAGE.crowd, G.me.x, G.me.y))) {
     el.classList.add('hidden');
@@ -973,7 +974,7 @@ function markShowStart() {
 }
 function nightTick() {
   if (!G.code || !G.finale || NIGHT.stage !== 'day') return;
-  if (!NIGHT.showAt) markShowStart();
+  if (!NIGHT.showAt) { if (POV.active) return; markShowStart(); } // under showet starter uret først, når bandet går på
   if (Date.now() - NIGHT.showAt >= tiredAfterMs()) goTired();
 }
 setInterval(nightTick, 1000);
@@ -1015,7 +1016,7 @@ async function goTired(leftConcert = false) {
     stopFinaleTrack(2500);
     await sleep(2200);
     stopVideo();
-    $('pov').classList.add('hidden'); $('pov').classList.remove('fadeout'); POV.active = false;
+    hidePov();
   } else {
     stopVideo();
     stopFinaleTrack(2500);
@@ -1632,6 +1633,11 @@ function update(dt) {
       if (keys.has('arrowdown') || keys.has('s')) vy += 1;
       if (joy.active) { vx += joy.dx; vy += joy.dy; }
     }
+  } else if (POV.active && POV.fp) { // finalen i førsteperson: man kan dreje hovedet med piletasterne
+    let turn = 0;
+    if (keys.has('arrowleft') || keys.has('a')) turn -= 1;
+    if (keys.has('arrowright') || keys.has('d')) turn += 1;
+    CAM.yaw += turn * 1.6 * dt;
   }
   // under koncerten vender man sig mod scenen
   if (personCam() && G.finale && inRect(STAGE, me0().x, me0().y) && !CAM.faced) { CAM.faced = true; CAM.yaw = Math.atan2(STAGE.x + STAGE.w / 2 - me0().x, me0().y - (STAGE.y + 1)); CAM.pitch = 0.08; }
@@ -2506,6 +2512,9 @@ async function start3D() {
         night: () => NIGHT.stage, sleepWhere: () => NIGHT.where, mySleep: () => NIGHT.stage === 'asleep',
         dusk: () => duskLevel(),
         concert: () => !!G.finale && !nightStarted(),
+        finale: () => (POV.active && POV.fp ? POV : null), // førsteperson-finalen: tæppe, lys og tekst på skærmen
+        band: () => bandMembers().map((m) => ({ role: m.role || '', color: m.color || '#ffffff' })),
+        ledText: () => headlinerText(),
         gateOpen: (k) => gateOpen(k),
         stationDone: (k) => (teamMode() ? teamStationSet().has(k) : mySolved().has(k)),
         guide: () => nightTarget(),
@@ -2798,6 +2807,12 @@ function bandFigure(role, color) {
   }
   return `<svg viewBox="0 0 100 170" style="--c:${esc(color)}">${body}${extra}</svg>`;
 }
+function bandMembers() {
+  const band = G.config?.band || {};
+  return (band.members && band.members.length ? band.members : [
+    { role: 'guitar', color: '#ff4f8b' }, { role: 'vokal', color: '#ffb627' }, { role: 'trommer', color: '#2ec4b6' }, { role: 'bas', color: '#7b2ff7' },
+  ]).slice(0, 6);
+}
 function buildBand() {
   const band = G.config?.band || {};
   const el = $('povBand');
@@ -2805,9 +2820,7 @@ function buildBand() {
     el.innerHTML = `<img class="pov-band-img" alt="Bandet" src="${esc(band.image)}">`;
     return;
   }
-  const members = (band.members && band.members.length ? band.members : [
-    { role: 'guitar', color: '#ff4f8b' }, { role: 'vokal', color: '#ffb627' }, { role: 'trommer', color: '#2ec4b6' }, { role: 'bas', color: '#7b2ff7' },
-  ]).slice(0, 6);
+  const members = bandMembers();
   // trommeslageren står bagest i midten
   const drums = members.filter((m) => /trom|drum/i.test(m.role || ''));
   const front = members.filter((m) => !/trom|drum/i.test(m.role || ''));
@@ -2960,6 +2973,7 @@ function showVideo(v) {
   fitPovText();
   placeVideo();
   POV.lasers = false; POV.video = true;
+  if (POV.fp) POV.band = true; // i 3D spiller bandet på scenen bag videoen
   if (v.type === 'youtube') {
     const q = new URLSearchParams({ autoplay: '1', loop: '1', playlist: v.id, controls: '1', modestbranding: '1', rel: '0', playsinline: '1', enablejsapi: '1', mute: MUSIC.muted ? '1' : '0' });
     box.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?${q}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Finalevideo"></iframe>`;
@@ -3046,6 +3060,7 @@ function povFxLoop() {
     c.clearRect(0, 0, W, Hh);
     c.globalCompositeOperation = 'lighter';
     const r = $('povStage').getBoundingClientRect();
+    if (POV.fp) { drawConf(); requestAnimationFrame(tick); return; } // førsteperson: lyset kommer fra 3D-scenen
     const roofY = r.top + r.height * 0.07;
     const sec = (t - POV.t0) / 1000;
     // dis foran scenen
@@ -3086,16 +3101,19 @@ function povFxLoop() {
         }
       }
     }
-    c.globalCompositeOperation = 'source-over';
-    for (let i = POV.conf.length - 1; i >= 0; i--) {
-      const p = POV.conf[i];
-      p.vy += 300 / 60; p.x += p.vx / 60; p.y += p.vy / 60; p.vx *= 0.99; p.rot += p.vr; p.life -= 1 / 60;
-      c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillStyle = p.col; c.globalAlpha = Math.max(0, Math.min(1, p.life));
-      c.fillRect(-4, -2.5, 8, 5); c.restore();
-      if (p.life <= 0 || p.y > Hh + 20) POV.conf.splice(i, 1);
-    }
-    c.globalAlpha = 1;
+    drawConf();
     requestAnimationFrame(tick);
+    function drawConf() {
+      c.globalCompositeOperation = 'source-over';
+      for (let i = POV.conf.length - 1; i >= 0; i--) {
+        const p = POV.conf[i];
+        p.vy += 300 / 60; p.x += p.vx / 60; p.y += p.vy / 60; p.vx *= 0.99; p.rot += p.vr; p.life -= 1 / 60;
+        c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillStyle = p.col; c.globalAlpha = Math.max(0, Math.min(1, p.life));
+        c.fillRect(-4, -2.5, 8, 5); c.restore();
+        if (p.life <= 0 || p.y > Hh + 20) POV.conf.splice(i, 1);
+      }
+      c.globalAlpha = 1;
+    }
   };
   requestAnimationFrame(tick);
 }
@@ -3118,9 +3136,87 @@ function povCaption(text, cls = '') {
   el.textContent = text;
 }
 
+// ---- Finalen i førsteperson ----
+// Kører 3D, ser man showet med egne øjne fra publikum: tæppet foran scenen, følgespots, lasere,
+// bandet og de andre, der danser. Navn og hovednavn står på skærmen ovenpå (og på scenens LED-skærm).
+// Spilles der i 2D, startes 3D til finalen (medmindre 3D er slået fra med ?3d=0). Kan enheden ikke, vises den tegnede scene.
+function want3DFinale() {
+  let pref = null;
+  try { pref = localStorage.getItem('festival:3d'); } catch {}
+  if (pref === '0') return false;
+  try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
+}
+// hent 3D i forvejen, når scenen er åben, så finalen kan starte med det samme
+function prefetch3D() {
+  if (G3D || prefetch3D.done || !want3DFinale()) return;
+  prefetch3D.done = true;
+  load3D().catch(() => { prefetch3D.done = false; });
+}
+function headlinerText(P = G.finale?.poster || G.poster || {}) {
+  return (P.headliners || [P.headliner]).filter(Boolean).join(' · ');
+}
+// holdet stiller sig på række midt i publikum med front mod scenen
+function finaleSpot() {
+  if (!G.me) return;
+  const team = [...G.players.values()].filter((p) => p.online || p.id === G.pid).map((p) => p.id).sort();
+  const n = team.length, i = Math.max(0, team.indexOf(G.pid));
+  const cr = STAGE.crowd, cx = STAGE.x + STAGE.w / 2;
+  const x = Math.max(cr.x + 1, Math.min(cr.x + cr.w - 1, cx + (i - (n - 1) / 2) * 1.1));
+  const y = cr.y + cr.h - 0.5; // bagerst, så man ser hele scenen hen over publikum
+  G.me.x = x; G.me.y = y; G.me.dir = 'up'; G.me.moving = false;
+  const mp = G.players.get(G.pid); if (mp) { mp.rx = mp.x = x; mp.ry = mp.y = y; }
+  revealAround(x, y);
+  CAM.yaw = Math.atan2(cx - x, y - (STAGE.y + 1)); CAM.pitch = 0.1; CAM.faced = true;
+}
+function endFpFinale() {
+  if (!POV.fp) return;
+  POV.fp = false;
+  document.body.classList.remove('pov-fp');
+  $('pov').classList.remove('fp');
+  if (POV.auto3D) { POV.auto3D = false; CAM.mode = POV.prevCam || CAM.mode; stop3D(); return; } // kom man fra 2D, spiller man videre i 2D
+  if (POV.prevCam && POV.prevCam !== CAM.mode) setCamMode(POV.prevCam);
+}
+// 3D, der kun blev startet til finalen, slukkes igen
+function stop3D() {
+  if (!G3D) return;
+  const g = G3D; G3D = null;
+  try { g.dispose(); } catch (e) { console.warn(e); }
+  $('canvas3d').hidden = true; canvas.classList.remove('overlay3d');
+  $('minimap').classList.add('hidden');
+  if (!USE3D) { const tr = $('tiltToggle')?.closest('label'); if (tr) tr.hidden = false; }
+  applyTilt(); setCamMode(CAM.mode);
+}
+function hidePov() {
+  $('pov').classList.add('hidden'); $('pov').classList.remove('fadeout');
+  POV.active = false;
+  endFpFinale();
+}
+// kig rundt under finalen: træk på skærmen (eller piletasterne)
+(() => {
+  const el = $('pov'); let lp = null;
+  el.addEventListener('pointerdown', (e) => { if (!POV.fp || e.target.closest('button')) return; lp = { id: e.pointerId, x: e.clientX, y: e.clientY }; });
+  el.addEventListener('pointermove', (e) => {
+    if (!lp || e.pointerId !== lp.id) return;
+    CAM.yaw += (e.clientX - lp.x) * 0.005;
+    CAM.pitch = Math.max(-0.5, Math.min(0.45, CAM.pitch - (e.clientY - lp.y) * 0.004));
+    lp.x = e.clientX; lp.y = e.clientY;
+  });
+  const end = (e) => { if (lp && e.pointerId === lp.id) lp = null; };
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+})();
+
 function startFinale(d) {
   if (finaleShown) return;
   finaleShown = true;
+  if (!G3D && want3DFinale()) {
+    // start 3D til finalen; tager det for lang tid, vises den tegnede scene i stedet
+    const go = () => { POV.auto3D = !!G3D; runFinale(d); };
+    Promise.race([start3D().then(() => true), sleep(8000)]).then(go, go);
+    return;
+  }
+  runFinale(d);
+}
+function runFinale(d) {
   try { tabStore.setItem(`festival:povseen:${G.code}`, '1'); } catch {}
   document.querySelectorAll('.modal:not(.hidden)').forEach((m) => closeModal(m.id));
   const P = d.poster || G.poster || {};
@@ -3140,6 +3236,12 @@ function startFinale(d) {
   buildBand();
   $('povBand').classList.remove('on');
   $('pov').className = 'pov';
+  POV.fp = !!G3D;
+  $('pov').classList.toggle('fp', POV.fp);
+  document.body.classList.toggle('pov-fp', POV.fp);
+  $('povScreen').classList.remove('lit');
+  POV.curtain = 'up'; POV.dropAt = 0; POV.led = ''; POV.band = false;
+  if (POV.fp) { POV.prevCam = CAM.mode; setCamMode('fp'); finaleSpot(); }
   $('povCurtain').className = 'pov-curtain';
   $('povCurtain').style.display = '';
   document.querySelectorAll('#povScreen > div, #povLineup span').forEach((e) => e.classList.remove('on'));
@@ -3157,6 +3259,8 @@ function startFinale(d) {
     $('pov').classList.add('cheer');
     stopBackgroundMusic(300);
     $('povCurtain').style.display = 'none';
+    POV.curtain = 'gone'; POV.led = headlinerText(P);
+    $('povScreen').classList.add('lit');
     document.querySelectorAll('#povScreen > div, #povLineup span').forEach((e) => e.classList.add('on'));
     POV.mode = 'show'; POV.lasers = true;
     povCaption('');
@@ -3168,7 +3272,7 @@ function startFinale(d) {
   };
   $('povSkip').onclick = () => { POV.run++; showAll(); };
   $('povClose').onclick = () => {
-    $('pov').classList.add('hidden'); POV.active = false; burst(STAGE.x + STAGE.w / 2, STAGE.y + 1, 80);
+    hidePov(); burst(STAGE.x + STAGE.w / 2, STAGE.y + 1, 80);
     if (MUSIC.video) { stopVideo(); startFinaleTrack(); } // tilbage på pladsen: musikken spiller fra scenen
   };
   $('povMute').onclick = toggleMute;
@@ -3190,7 +3294,8 @@ function startFinale(d) {
     // Scenetæppet falder!
     povCaption('');
     $('povCurtain').classList.add('drop');
-    setTimeout(() => { if (alive()) $('povCurtain').style.display = 'none'; }, 1150);
+    POV.curtain = 'drop'; POV.dropAt = performance.now();
+    setTimeout(() => { if (alive()) { $('povCurtain').style.display = 'none'; POV.curtain = 'gone'; } }, 1150);
     whoosh();
     setTimeout(() => { if (alive()) { boom(0.9); povFlash(); cheer(); } }, 380);
     murmurStop(0.4);
@@ -3199,9 +3304,10 @@ function startFinale(d) {
     POV.mode = 'show';
     povConfetti(160);
     await sleep(500); if (!alive()) return;
-    $('povKicker').classList.add('on');
+    $('povKicker').classList.add('on'); $('povScreen').classList.add('lit');
     await sleep(500); if (!alive()) return;
     $('povName').classList.add('on');
+    POV.led = P.name || '';
     await sleep(1800); if (!alive()) return;
     $('povMeta').classList.add('on');
     await sleep(2000); if (!alive()) return;
@@ -3209,6 +3315,7 @@ function startFinale(d) {
     drumrollShort();
     await sleep(1800); if (!alive()) return;
     $('povHead').classList.add('on');
+    POV.led = headlinerText(P);
     boom(1); povFlash(); cheer(1.3);
     POV.lasers = true;
     $('pov').classList.add('cheer');

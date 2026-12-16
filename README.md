@@ -76,7 +76,8 @@ kan fjerne det igen.
 ## Ægte 3D (prøveversion, Babylon.js)
 
 Ud over 2,5D-looket kan spillet køre i rigtig 3D med [Babylon.js](https://www.babylonjs.com/). Det er en
-prøveversion: 2D-versionen er stadig standard, og alt andet (poster, spørgsmål, hold, finale, natten) er det samme.
+prøveversion: 2D-versionen er stadig standard, og alt andet (poster, spørgsmål, hold, natten) er det samme. Finalen
+vises altid i 3D i førsteperson, hvis enheden kan (se **Finale** under *Spillets gang*).
 
 - **Slå til:** tilføj `?3d=1` til adressen, fx `https://rodiano.github.io/scene-what/?3d=1`, eller sæt flueben i
   hold-vinduet (👥 → "Ægte 3D"). Valget huskes på enheden. **Slå fra:** `?3d=0` eller fjern fluebenet.
@@ -99,6 +100,8 @@ prøveversion: 2D-versionen er stadig standard, og alt andet (poster, spørgsmå
   oversigtskortet med nord opad og navnene på områderne.
 - Tågen, bommene, standene, scenen, lysguirlanderne, sommerhuset og natten (lygte, mørke, pil mod
   overnatningsstedet) findes også i 3D.
+- Under koncerten spiller bandet (figurer med instrumenter i farverne fra `band.members`) på scenen, publikum danser
+  foran scenen, og hovednavnet ruller over LED-skærmen.
 - På telefoner sænkes opløsningen lidt, så det kører glat.
 
 **For udviklere:** 3D-laget ligger i `public/game3d.js`. Motoren er en udtyndet Babylon-pakke i
@@ -136,7 +139,7 @@ Overnatningen er et efterspil til finalen:
    som nu ligger i mørke. Man har en lygte omkring sig, lanternerne ved teltene lyser, der er ildfluer og
    fårekyllinger (eller jeres egen `music.night`), og man går lidt langsommere og gaber en gang imellem 🥱.
    Alle bomme står åbne om natten, så alle kan nå campingpladsen og feriebyen, uanset hvor de startede.
-   Tiden måles på hver enkelt enhed fra det øjeblik, showet starter der.
+   Tiden måles på hver enkelt enhed fra det øjeblik, bandet (eller videoen) går på scenen der.
    **Går man ud fra koncertpladsen** (gennem lågen ved Scenevagten), mens koncerten spiller, bliver det nat med det
    samme for én, og man bliver spurgt om overnatning, også selvom tiden ikke er gået endnu.
 2. En gul pil viser vej ned til skiltet 🏕️ ved campingpladsen: *"Kan du lide at sove i telt?"*
@@ -191,11 +194,19 @@ Vil I flytte noget, så ret tegnene i `MAP` og kør `npm run check`, som tjekker
    (det er nok, at én på holdet klarer hver stand). Topbjælken og kortet viser holdets stempler,
    og Scenevagten fortæller, hvilke stande der mangler.
 5. **Scenevagten:** Spørgsmålet her lukker op til hovedscenen, som indtil da er skjult under en presenning.
-6. **Finale:** Når alle online spillere står foran scenen, skifter skærmen til en scene set fra publikum.
-   Lyset dæmpes, følgespots leder over scenetæppet, der tælles ned fra 3, og tæppet falder.
-   Derefter afsløres festivalens navn, dato og sted og til sidst det hemmelige hovednavn, med lys,
-   laser, konfetti, jubel og musik. Holdets figurer står forrest i publikum, set bagfra. Kommer man til
-   eller genindlæser under finalen, ser man forløbet én gang i den fane. Man kan springe forløbet over.
+6. **Finale – i førsteperson:** Når alle online spillere står foran scenen, ser man showet med egne øjne
+   fra publikum i 3D. Holdet stiller sig side om side bagerst på pladsen, med festivalgæster foran og et
+   rødt scenetæppe med et stort "?" foran scenen. Lyset dæmpes, to følgespots leder over tæppet, der tælles
+   ned fra 3, og tæppet falder. Derefter afsløres festivalens navn, dato og sted og til sidst det hemmelige
+   hovednavn – med farvede lyskegler, lasere, konfetti og jubel, mens publikum danser med armene i vejret.
+   Så går bandet på scenen (figurer med guitar, mikrofon, trommer og bas), og hovednavnet ruller over
+   LED-skærmen. Navne og line-up står som tekst øverst på skærmen. Man kan kigge rundt ved at trække på skærmen
+   (eller ←/→ på computer). Kommer man til eller genindlæser under finalen, ser man forløbet én gang i den
+   fane. Man kan springe forløbet over.
+   - Spiller man i 2D, hentes 3D til finalen (motoren hentes i forvejen, når Scenevagten har lukket op), og når
+     man lukker finalen med "Til festivalen", spiller man videre i 2D. Er 3D slået fra med `?3d=0` (eller
+     fluebenet "Ægte 3D"), eller kan enheden ikke vise 3D, vises den tegnede scene som før, hvor holdets figurer
+     står forrest i publikum, set bagfra.
 
 **Plakaten (🎤):** Plakaten vises først, når finalen er i gang (knappen 🎤 dukker op, og "Se plakaten" i
 finalen og om natten). Festivalens navn, dato, sted og hovednavn sendes slet ikke til browserne, før hele

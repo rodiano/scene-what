@@ -512,3 +512,16 @@ label input { margin-top: 6px; font-weight: 400; }
 #canvas3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 #canvas.overlay3d { background: transparent; }
 .crop-toon { justify-content: center; margin: 4px 0 8px; }
+
+/* Finalen i førsteperson (3D): scenen, lyset og publikum er 3D-verdenen bag; her ligger kun tekst, knapper og konfetti */
+.pov.fp { background: transparent; touch-action: none; cursor: grab; }
+.pov.fp .pov-sky, .pov.fp .pov-roof, .pov.fp .pov-tower, .pov.fp .pov-curtain, .pov.fp .pov-deck, .pov.fp .pov-crowd, .pov.fp .pov-band { display: none; }
+.pov.fp .pov-screen { background: none; transition: background 1s; }
+.pov.fp .pov-screen.lit { background: radial-gradient(closest-side, rgba(5, 2, 15, 0.62), rgba(5, 2, 15, 0.3) 70%, rgba(5, 2, 15, 0)); }
+.pov.fp .pov-lineup span { background: rgba(5, 2, 15, 0.6); }
+.pov.fp .pov-caption { text-shadow: 0 2px 12px #000, 0 0 30px rgba(0, 0, 0, 0.8); }
+.pov.fp #povFx { mix-blend-mode: normal; }
+body.pov-fp #hudTop, body.pov-fp #stampBar, body.pov-fp #stageBanner, body.pov-fp #emoteBar, body.pov-fp #nightGuide,
+body.pov-fp #minimap, body.pov-fp #joystick, body.pov-fp #actionBtn, body.pov-fp #controlsHint, body.pov-fp #canvas { visibility: hidden; }
+.pov.fp .pov-lineup { transition: opacity 1.2s; }
+.pov.fp.band-on .pov-lineup { opacity: 0; pointer-events: none; } /* når bandet spiller, skal man kunne se scenen */

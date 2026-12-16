@@ -265,25 +265,39 @@
         const pole = B.MeshBuilder.CreateBox('pole', { width: 0.14, depth: 0.14, height: 3.7 }, scene); pole.material = mat('#5a5c68'); pole.position = V3(px, 1.85, pz); freeze(pole); stageParts.push(pole);
       }
       const led = B.MeshBuilder.CreatePlane('led', { width: g.w - 1.2, height: 2.3 }, scene);
-      led.position = V3(cx, 2.0, -g.y - 0.24); led.rotation.y = Math.PI; freeze(led); stageParts.push(led);
+      led.position = V3(cx, 2.0, -g.y - 0.24); // forsiden vender ud mod publikum (mod syd) freeze(led); stageParts.push(led);
       ledMesh = led;
-      ledTex = new B.DynamicTexture('ledTex', { width: 512, height: 192 }, scene, true);
-      const lm = new B.StandardMaterial('ledMat', scene); lm.diffuseTexture = ledTex; lm.emissiveTexture = ledTex; lm.disableLighting = true; lm.fogEnabled = false;
+      ledTex = new B.DynamicTexture('ledTex', { width: 1024, height: 184 }, scene, true); // samme format som skærmen
+      const lm = new B.StandardMaterial('ledMat', scene); lm.diffuseTexture = ledTex; lm.emissiveTexture = ledTex; lm.disableLighting = true; lm.fogEnabled = false; lm.backFaceCulling = false;
       led.material = lm;
-      stageBand = { x: cx, z: cz, w: g.w, y: g.y };
+      stageBand = { x: cx, z: cz, w: g.w, y: g.y, h: g.h };
     }
     var ledMesh, ledTex, stageBand;
-    function paintLed(t, show) {
+    // LED-skærmen: farveskift i takt med musikken og festivalens navn eller hovednavnet med store bogstaver
+    function paintLed(t, show, text) {
       if (!ledTex) return;
-      const c = ledTex.getContext();
-      const g = c.createLinearGradient(0, 0, 512, 192);
+      const c = ledTex.getContext(), LW = 1024, LH = 184;
+      const g = c.createLinearGradient(0, 0, LW, LH);
       const k = (t / 2000) % 1;
-      if (show) { g.addColorStop(0, `hsl(${(k * 360) | 0},90%,55%)`); g.addColorStop(1, `hsl(${((k * 360 + 140) % 360) | 0},90%,45%)`); }
+      if (show) { g.addColorStop(0, `hsl(${(k * 360) | 0},90%,${text ? 32 : 55}%)`); g.addColorStop(1, `hsl(${((k * 360 + 140) % 360) | 0},90%,${text ? 26 : 45}%)`); }
       else { g.addColorStop(0, '#1c1a28'); g.addColorStop(1, '#2a1f3a'); }
-      c.fillStyle = g; c.fillRect(0, 0, 512, 192);
-      c.fillStyle = show ? 'rgba(255,255,255,.9)' : 'rgba(255,255,255,.25)';
-      c.font = 'bold 54px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(show ? '♪ ♫ ♪' : '…', 256, 96);
+      c.fillStyle = g; c.fillRect(0, 0, LW, LH);
+      if (show) { // LED-prikker
+        c.fillStyle = 'rgba(0,0,0,.18)';
+        for (let x = 0; x < LW; x += 8) c.fillRect(x, 0, 2, LH);
+      }
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      if (show && text) { // rulletekst, så navnet kan læses, også når man kun ser en del af skærmen
+        c.font = '900 118px system-ui, sans-serif';
+        const item = text.toUpperCase() + '   ★   ', iw = c.measureText(item).width;
+        c.textAlign = 'left'; c.shadowColor = '#ff4f8b'; c.shadowBlur = 22; c.fillStyle = '#fff7d6';
+        for (let x = -((t * 0.16) % iw); x < LW; x += iw) c.fillText(item, x, LH / 2 + 6);
+        c.shadowBlur = 0;
+      } else {
+        c.fillStyle = show ? 'rgba(255,255,255,.9)' : 'rgba(255,255,255,.25)';
+        c.font = 'bold 70px system-ui, sans-serif';
+        c.fillText(show ? '♪ ♫ ♪' : '…', LW / 2, LH / 2);
+      }
       ledTex.update(true);
     }
     // presenningen over scenen, indtil man er kommet forbi Scenevagten
@@ -546,7 +560,7 @@
       const sc = d.scale || 1, ph = d.phase || 0;
       const dancing = !d.moving && d.dance;
       const beat = (t + ph) * Math.PI / 470; // 128 bpm
-      f.root.position.set(d.x, 0, -d.y);
+      f.root.position.set(d.x, d.lift || 0, -d.y);
       f.root.scaling.set(sc, sc, sc);
       let bob, legA = 0, armA = 0, armUp = 0, headTilt = 0, headTurn = 0, lean = 0;
       if (d.moving) {
@@ -594,12 +608,216 @@
         beams.push(piv);
       }
     }
-    const band = ['🎸', '🥁', '🎤', '🎹', '🎷'].map((e, i) => {
-      const b = billboard('band', 1.0, emojiTex(e), null, B.Mesh.BILLBOARDMODE_Y);
-      if (stageBand) b.position = V3(stageBand.x - stageBand.w / 2 + 2 + i * ((stageBand.w - 4) / 4), 1.1, -(stageBand.y + 1.4));
-      b.setEnabled(false);
-      return b;
+    // ---------- finalen og koncerten ----------
+    // Bandet er figurer med instrumenter. Foran scenen hænger et tæppe, indtil finalen afslører navnet;
+    // følgespots leder efter noget på tæppet, og publikum danser, når showet går i gang.
+    const SB = stageBand || { x: STAGE.x + STAGE.w / 2, z: -(STAGE.y + 1.5), w: STAGE.w - 8, y: STAGE.y, h: 3 };
+    const DECK = 0.55, FRONT = SB.y + SB.h; // dækkets overflade og forkant (fliskoordinat)
+    const BAND_SCALE = 1.3, FWD = -1; // FWD: fortegn for "arm frem" (rotation om x)
+    const bandFigs = []; let bandSig = '';
+    function propMesh(m, parent, material) { m.parent = parent; m.isPickable = false; m.material = material; return m; }
+    function addInstrument(f, kind, color) {
+      const im = mat(color), metal = mat('#cfc9dc'), dark = mat('#1a1622'), gold = mat('#f2c14e', { emissive: '#5a420c' });
+      const C = (o) => B.MeshBuilder.CreateCylinder('inst', o, scene), X = (o) => B.MeshBuilder.CreateBox('inst', o, scene);
+      if (kind === 'drums') { // trommesæt foran trommeslageren (står på et podie)
+        const kit = new B.TransformNode('kit', scene); kit.parent = f.turn; kit.position.z = 0.36;
+        const bd = propMesh(C({ diameter: 0.46, height: 0.28, tessellation: 18 }), kit, im); bd.rotation.x = Math.PI / 2; bd.position.y = 0.24;
+        const skin = propMesh(C({ diameter: 0.36, height: 0.29, tessellation: 18 }), kit, mat('#f4efe6')); skin.rotation.x = Math.PI / 2; skin.position.y = 0.24;
+        for (const sx of [-1, 1]) {
+          const tom = propMesh(C({ diameter: 0.24, height: 0.12, tessellation: 14 }), kit, im); tom.position.set(sx * 0.2, 0.52, -0.06); tom.rotation.x = -0.25;
+          const st = propMesh(C({ diameter: 0.02, height: 0.82, tessellation: 5 }), kit, metal); st.position.set(sx * 0.42, 0.41, 0.02);
+          const cym = propMesh(C({ diameter: 0.36, height: 0.012, tessellation: 18 }), kit, gold); cym.position.set(sx * 0.42, 0.83, 0.02); cym.rotation.z = sx * 0.2;
+        }
+        return;
+      }
+      if (kind === 'vocal') { // mikrofonstativ
+        const st = propMesh(C({ diameter: 0.025, height: 0.84, tessellation: 5 }), f.turn, metal); st.position.set(0, 0.42, 0.3);
+        const mic = propMesh(B.MeshBuilder.CreateSphere('mic', { diameter: 0.075, segments: 6 }, scene), f.turn, dark); mic.position.set(0, 0.87, 0.26);
+        return;
+      }
+      if (kind === 'keys') { // keyboard på stativ
+        const kb = propMesh(X({ width: 0.72, depth: 0.22, height: 0.05 }), f.turn, mat('#f4f0ff')); kb.position.set(0, 0.6, 0.3);
+        const bk = propMesh(X({ width: 0.74, depth: 0.08, height: 0.07 }), f.turn, dark); bk.position.set(0, 0.62, 0.4);
+        for (const sx of [-1, 1]) { const l = propMesh(C({ diameter: 0.025, height: 0.6, tessellation: 5 }), f.turn, metal); l.position.set(sx * 0.3, 0.3, 0.3); }
+        return;
+      }
+      // guitar eller bas – hænger på kroppen, halsen peger op mod venstre
+      const bass = kind === 'bass';
+      const gN = new B.TransformNode('guitar', scene); gN.parent = f.bodyN; gN.position.set(0.02, 0.47, 0.17); gN.rotation.z = -0.5;
+      const bodyG = propMesh(C({ diameter: bass ? 0.3 : 0.27, height: 0.06, tessellation: 16 }), gN, im); bodyG.rotation.x = Math.PI / 2; bodyG.scaling.x = 1.15;
+      const neck = propMesh(X({ width: bass ? 0.62 : 0.5, height: 0.04, depth: 0.03 }), gN, mat('#6b4426')); neck.position.x = -(bass ? 0.4 : 0.34);
+      const headG = propMesh(X({ width: 0.09, height: 0.06, depth: 0.03 }), gN, dark); headG.position.x = -(bass ? 0.74 : 0.62);
+    }
+    const dimHex = (hex, k) => { const n = parseInt(/^#?([0-9a-f]{6})$/i.exec(hex || '')?.[1] || '808080', 16); return '#' + [16, 8, 0].map((sh) => Math.round(((n >> sh) & 255) * k).toString(16).padStart(2, '0')).join(''); };
+    const roleKind = (r) => { r = (r || '').toLowerCase(); return /trom|drum/.test(r) ? 'drums' : /vok|sang|vocal|sing/.test(r) ? 'vocal' : /key|klaver|piano/.test(r) ? 'keys' : /bas/.test(r) ? 'bass' : 'guitar'; };
+    function buildBand3D(members) {
+      for (const b of bandFigs) b.f.root.dispose();
+      bandFigs.length = 0;
+      const list = members.slice(0, 6).map((m, i) => ({ kind: roleKind(m.role), color: m.color || '#ff4f8b', i }));
+      const drums = list.filter((m) => m.kind === 'drums'), front = list.filter((m) => m.kind !== 'drums');
+      // sangeren i midten forrest, de andre ud til siderne; trommerne bagerst på et podie
+      const singer = front.find((m) => m.kind === 'vocal');
+      const others = front.filter((m) => m !== singer);
+      const order = [...others.slice(0, Math.ceil(others.length / 2)), ...(singer ? [singer] : []), ...others.slice(Math.ceil(others.length / 2))];
+      const gap = Math.min(1.5, (SB.w - 3) / Math.max(1, order.length)); // tæt sammen, så hele bandet kan ses på en smal skærm
+      const place = (m, x, y, lift) => {
+        const id = 'band' + m.i;
+        const f = makeFigure(id, false);
+        const hm = headMat(id, { color: m.color, avatar: '' }, null); f.head.material = hm.m;
+        f.head.rotation.y = Math.PI / 2 - FACE_U * 2 * Math.PI + Math.PI;
+        f.body.material = mat(m.color, { emissive: dimHex(m.color, 0.3) }); // lidt selvlysende i scenelyset
+        f.turn.rotation.y = Math.PI; // vender ud mod publikum
+        f.root.position.set(x, lift, -y); f.root.scaling.setAll(BAND_SCALE);
+        f.shadow.setEnabled(false);
+        addInstrument(f, m.kind, m.color);
+        f.root.setEnabled(false);
+        bandFigs.push({ f, kind: m.kind, ph: m.i * 137, x, y, lift });
+      };
+      order.forEach((m, i) => place(m, SB.x + (i - (order.length - 1) / 2) * gap, FRONT - 1.05, DECK));
+      drums.forEach((m, i) => place(m, SB.x + (i - (drums.length - 1) / 2) * 1.6, SB.y + 0.95, DECK + 0.32));
+      riser.setEnabled(false);
+      riser._want = drums.length > 0;
+    }
+    const riser = B.MeshBuilder.CreateBox('riser', { width: 2.6, depth: 1.4, height: 0.32 }, scene);
+    riser.material = mat('#3a3646'); riser.position = V3(SB.x, DECK + 0.16, -(SB.y + 0.95)); riser.isPickable = false; riser.setEnabled(false);
+    function animBand(t, on) {
+      riser.setEnabled(on && !!riser._want);
+      for (const b of bandFigs) {
+        const f = b.f;
+        f.root.setEnabled(on);
+        if (!on) continue;
+        const beat = (t + b.ph) * Math.PI / 470, s2 = Math.sin(beat * 2);
+        f.bodyN.position.y = Math.abs(Math.sin(beat)) * (b.kind === 'drums' ? 0.03 : 0.07);
+        f.headN.rotation.x = Math.abs(Math.sin(beat)) * 0.22 - 0.05; // nikker i takt
+        f.headN.rotation.y = 0;
+        f.legL.piv.rotation.x = 0; f.legR.piv.rotation.x = 0;
+        let lx = 0, rx = 0, lz = -0.12, rz = 0.12;
+        if (b.kind === 'drums') { lx = FWD * (1.0 + s2 * 0.45); rx = FWD * (1.0 - s2 * 0.45); lz = -0.3; rz = 0.3; }
+        else if (b.kind === 'vocal') { rx = FWD * 1.45; rz = 0.25; lz = -(0.4 + (1 + Math.sin(beat / 2)) * 0.9); }
+        else if (b.kind === 'keys') { lx = FWD * (0.95 + s2 * 0.15); rx = FWD * (0.95 - s2 * 0.15); lz = -0.15; rz = 0.15; }
+        else { lx = FWD * 1.15; lz = 0.45; rx = FWD * (0.55 + s2 * 0.35); rz = 0.05; } // venstre hånd på halsen, højre slår an
+        f.armL.piv.rotation.x = lx; f.armR.piv.rotation.x = rx;
+        f.armL.piv.rotation.z = lz; f.armR.piv.rotation.z = rz;
+      }
+    }
+    // tæppet foran scenen (falder, når finalen går i gang)
+    const curtain = B.MeshBuilder.CreatePlane('curtain', { width: SB.w + 0.6, height: 3.25 }, scene);
+    curtain.material = texMat(canvasTex(1024, 256, (c, w, hh) => {
+      for (let x = 0; x < w; x += 4) { // folder i velour
+        const k = 0.55 + 0.45 * Math.cos((x / w) * Math.PI * 22);
+        c.fillStyle = `rgb(${(70 + k * 90) | 0},${(8 + k * 14) | 0},${(28 + k * 30) | 0})`; c.fillRect(x, 0, 4, hh);
+      }
+      const sh = c.createLinearGradient(0, 0, 0, hh); sh.addColorStop(0, 'rgba(0,0,0,.35)'); sh.addColorStop(0.3, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,.25)');
+      c.fillStyle = sh; c.fillRect(0, 0, w, hh);
+      for (let x = 0; x < w; x += 9) { c.fillStyle = x % 18 ? '#b88a22' : '#f2c14e'; c.fillRect(x, hh - 16, 6, 16); } // guldfrynser
+      c.fillStyle = '#f2c14e'; c.fillRect(0, 0, w, 6);
+      const r = hh * 0.3, ex = w / 2, ey = hh * 0.47;
+      c.fillStyle = 'rgba(0,0,0,.3)'; c.beginPath(); c.arc(ex, ey, r, 0, 7); c.fill();
+      c.lineWidth = 9; c.strokeStyle = '#f2c14e'; c.stroke();
+      c.fillStyle = '#f2c14e'; c.font = `900 ${r * 1.35}px system-ui, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('?', ex, ey + r * 0.08);
+    }, 'curtain'), { alpha: false });
+    curtain.isPickable = false;
+    const CURTAIN_Y = DECK + 3.25 / 2;
+    curtain.position = V3(SB.x, CURTAIN_Y, -(FRONT - 0.12)); curtain.setEnabled(false);
+    // to følgespots fra højttalertårnene og en lysplet på tæppet
+    const spotMat = new B.StandardMaterial('spotMat', scene);
+    spotMat.emissiveColor = new B.Color3(1, 0.96, 0.86); spotMat.disableLighting = true; spotMat.alpha = 0.13; spotMat.backFaceCulling = false; spotMat.fogEnabled = false;
+    const spots = [-1, 1].map((sx) => {
+      const piv = new B.TransformNode('spotPiv', scene);
+      piv.position = V3(SB.x + sx * (SB.w / 2 + 2.2), 3.9, -(FRONT - 0.6));
+      const cone = B.MeshBuilder.CreateCylinder('spot', { height: 1, diameterTop: 0.08, diameterBottom: 1.1, tessellation: 16 }, scene);
+      cone.parent = piv; cone.rotation.x = -Math.PI / 2; cone.position.z = 0.5; // smal ved lampen, bred ved tæppet
+      cone.material = spotMat; cone.isPickable = false;
+      const disc = B.MeshBuilder.CreateDisc('spotDisc', { radius: 0.6, tessellation: 24 }, scene);
+      disc.material = spotMat; disc.rotation.y = Math.PI; disc.isPickable = false;
+      piv.setEnabled(false); disc.setEnabled(false);
+      return { piv, cone, disc, sx };
     });
+    // lasere fra scenen ud over publikum
+    const laserMats = ['#3cff8c', '#ff3cc8'].map((c) => { const m = new B.StandardMaterial('laser', scene); m.emissiveColor = B.Color3.FromHexString(c); m.disableLighting = true; m.alpha = 0.55; m.fogEnabled = false; return m; });
+    const lasers = [];
+    for (let i = 0; i < 10; i++) {
+      const piv = new B.TransformNode('laserPiv', scene); piv.position = V3(SB.x, DECK + 2.6, -(SB.y + 0.6));
+      const l = B.MeshBuilder.CreateCylinder('laser', { height: 26, diameter: 0.025, tessellation: 4 }, scene);
+      l.parent = piv; l.rotation.x = Math.PI / 2; l.position.z = 13; l.material = laserMats[i % 2]; l.isPickable = false;
+      piv.setEnabled(false); lasers.push(piv);
+    }
+    // scenelys, der rammer bandet og de forreste rækker
+    const stageLight = new B.PointLight('stageLight', V3(SB.x, DECK + 3, -(FRONT + 1.5)), scene);
+    stageLight.diffuse = new B.Color3(1, 0.8, 0.9); stageLight.specular = new B.Color3(0, 0, 0); stageLight.range = 12; stageLight.intensity = 0;
+    // publikum foran scenen under koncerten
+    const CROWD_COLS = ['#e63946', '#2a9d8f', '#e9c46a', '#264653', '#f4a261', '#8338ec', '#3a86ff', '#ff006e', '#06d6a0', '#f77f00'];
+    const crowd = [];
+    function ensureCrowd() {
+      if (crowd.length) return;
+      let seed = 99; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const cr = STAGE.crowd || { x: STAGE.x, y: FRONT, w: STAGE.w, h: 5 };
+      const rows = [[cr.y + 0.75, 8], [cr.y + 1.6, 8], [cr.y + 2.45, 7], [cr.y + 3.3, 6]];
+      for (const [ri, [y, n]] of rows.entries()) {
+        for (let i = 0; i < n; i++) {
+          const x = cr.x + 0.9 + (i + 0.5) * ((cr.w - 1.8) / n) + (rnd() - 0.5) * 0.7 + (ri % 2) * 0.4;
+          const id = 'crowd' + crowd.length;
+          crowd.push({ f: makeFigure(id, false), d: { id, x, y: y + (rnd() - 0.5) * 0.3, dir: 'up', avatar: '', color: CROWD_COLS[Math.floor(rnd() * CROWD_COLS.length)], scale: 0.82 + rnd() * 0.14, phase: rnd() * 1000, moving: false, dance: false } });
+        }
+      }
+    }
+    function updateConcert(t, dt) {
+      const fin = h.finale ? h.finale() : null;
+      const concert = h.concert();
+      const show = concert && (!fin || fin.mode === 'show');
+      // tæppet
+      if (fin && fin.curtain !== 'gone') {
+        curtain.setEnabled(true);
+        const k = fin.curtain === 'drop' ? Math.min(1, (t - fin.dropAt) / 1050) : 0;
+        curtain.position.y = CURTAIN_Y - k * k * 3.4;
+        curtain.rotation.x = -k * 0.35;
+        if (k >= 1) curtain.setEnabled(false);
+      } else curtain.setEnabled(false);
+      // følgespots
+      const spotOn = !!fin && fin.mode === 'spots';
+      for (const [i, s] of spots.entries()) {
+        s.piv.setEnabled(spotOn); s.disc.setEnabled(spotOn);
+        if (!spotOn) continue;
+        const tx = SB.x + (SB.w * 0.32) * Math.sin(t / 770 + i * 2.4), ty = CURTAIN_Y + Math.sin(t / 530 + i) * 0.6;
+        const target = V3(tx, ty, -(FRONT - 0.05));
+        s.piv.lookAt(target);
+        s.cone.scaling.y = B.Vector3.Distance(s.piv.position, target);
+        s.cone.position.z = s.cone.scaling.y / 2;
+        s.disc.position.set(tx, ty, -(FRONT - 0.06));
+      }
+      // farvede lyskegler, lasere og scenelys
+      for (const [i, b] of beams.entries()) { b.setEnabled(show); if (show) { b.rotation.z = Math.sin(t / 900 + i) * 0.5; b.rotation.x = -0.45 + Math.sin(t / 1300 + i * 2) * 0.2; } }
+      const laserOn = show && (fin ? fin.lasers : true);
+      for (const [i, l] of lasers.entries()) {
+        l.setEnabled(laserOn);
+        if (laserOn) { l.rotation.y = (i - 4.5) * 0.12 + Math.sin(t / 650) * 0.35; l.rotation.x = 0.12 + Math.sin(t / 900 + i) * 0.08; }
+      }
+      stageLight.intensity = show ? 0.9 + Math.sin(t / 235) * 0.15 : 0;
+      // bandet
+      const members = h.band ? h.band() : [];
+      const sig = JSON.stringify(members);
+      if (sig !== bandSig) { bandSig = sig; buildBand3D(members); }
+      animBand(t, concert && (fin ? !!fin.band : true));
+      // publikum
+      if (concert && h.night() === 'day') {
+        ensureCrowd();
+        const ps = h.players().filter((p) => !p.sleep);
+        for (const c of crowd) {
+          const near = ps.some((p) => Math.abs(p.rx - c.d.x) < 0.75 && Math.abs(p.ry - c.d.y) < 0.6);
+          c.f.root.setEnabled(!near);
+          if (!near) updateFigure(c.f, { ...c.d, dance: show }, t, false);
+        }
+      } else for (const c of crowd) c.f.root.setEnabled(false);
+      // LED-skærmen
+      const text = fin ? (fin.band ? fin.led : '') : (h.ledText ? h.ledText() : ''); // under afsløringen står navnene på skærmen ovenpå
+      if (ledTex && (show || !ledTex._painted || ledTex._was)) {
+        const step = Math.floor(t / (text ? 50 : 120));
+        if (!show || step !== ledTex._f || text !== ledTex._text) { ledTex._f = step; ledTex._text = text; paintLed(t, show, text); ledTex._painted = true; }
+      }
+      if (ledTex) ledTex._was = show;
+      return fin;
+    }
 
     // ---------- pil mod natmålet ----------
     const guide = B.MeshBuilder.CreateCylinder('guide', { height: 0.45, diameterTop: 0.34, diameterBottom: 0, tessellation: 4 }, scene);
@@ -649,8 +867,12 @@
       pcam.yaw = pcam.init ? pcam.yaw + d * Math.min(1, dt * 14) : yaw; pcam.init = true;
       const fx = Math.sin(pcam.yaw), fz = Math.cos(pcam.yaw); // fremad i verden (tile y peger mod -z)
       if (mode === 'fp') {
-        camera.fov = 1.05; camera.minZ = 0.05;
-        const eye = 0.92;
+        // i finalen: lidt højere oppe (man kigger hen over publikum) og bredere udsyn på smalle skærme
+        const fin = h.finale ? h.finale() : null;
+        const asp = engine.getRenderWidth() / Math.max(1, engine.getRenderHeight());
+        camera.fov = fin ? Math.min(1.45, Math.max(1.05, 2 * Math.atan(Math.tan(0.6) / asp))) : 1.05;
+        camera.minZ = 0.05;
+        const eye = fin ? 1.55 : 0.92;
         camera.position.set(me.x + fx * 0.12, eye, -me.y + fz * 0.12);
         camera.setTarget(V3(me.x + fx * 3, eye + Math.tan(pitch) * 3, -me.y + fz * 3));
         return;
@@ -669,6 +891,7 @@
 
     // ---------- lys og stemning ----------
     const sky = { day: new B.Color3(0.56, 0.78, 0.95), dusk: new B.Color3(0.98, 0.62, 0.42), eve: new B.Color3(0.2, 0.17, 0.42), night: new B.Color3(0.03, 0.04, 0.12), morning: new B.Color3(0.98, 0.78, 0.55) };
+    let dimK = 1, dimT = 0;
     function atmosphere(t) {
       const d = h.dusk(), night = h.night();
       let col, hemiI, sunI, glowI;
@@ -676,6 +899,12 @@
       else if (night !== 'day') { col = sky.night; hemiI = 0.18; sunI = 0.0; glowI = 0.9; }
       else if (d < 0.5) { col = B.Color3.Lerp(sky.day, sky.dusk, d * 2); hemiI = 0.95 - d * 0.3; sunI = 0.55 - d * 0.2; glowI = d * 0.6; }
       else { col = B.Color3.Lerp(sky.dusk, sky.eve, (d - 0.5) * 2); hemiI = 0.8 - (d - 0.5) * 0.7; sunI = 0.45 - (d - 0.5) * 0.7; glowI = 0.3 + (d - 0.5) * 1.2; }
+      // finalen: lyset dæmpes, mens følgespottene leder, og er lidt dæmpet under showet
+      const fin = h.finale ? h.finale() : null;
+      const dimTo = !fin ? 1 : fin.mode === 'spots' ? 0.3 : fin.mode === 'show' ? 0.7 : 1;
+      dimK += (dimTo - dimK) * Math.min(1, (t - (dimT || t)) / 1600); dimT = t;
+      hemiI *= dimK; sunI *= dimK;
+      if (dimK < 0.99) col = B.Color3.Lerp(sky.night, col, dimK);
       scene.clearColor.set(col.r, col.g, col.b, 1);
       scene.fogColor = col;
       scene.fogDensity = night !== 'day' && night !== 'morning' ? 0.03 : 0.012;
@@ -766,11 +995,8 @@
         if (e !== door.cur) { door.cur = e; door.bubble.material = emojiTex(e, true); }
         door.bubble.position.y = 1.2 + Math.sin(t / 300) * 0.05;
       }
-      // koncert
-      const concert = h.concert();
-      for (const [i, b] of beams.entries()) { b.setEnabled(concert); if (concert) { b.rotation.z = Math.sin(t / 900 + i) * 0.5; b.rotation.x = -0.45 + Math.sin(t / 1300 + i * 2) * 0.2; } }
-      for (const [i, b] of band.entries()) { b.setEnabled(concert); if (concert) b.position.y = 1.1 + Math.abs(Math.sin(t / 180 + i)) * 0.18; }
-      if (ledTex && (concert || !ledTex._painted)) { if (!concert || Math.floor(t / 120) !== ledTex._f) { ledTex._f = Math.floor(t / 120); paintLed(t, concert); ledTex._painted = true; } }
+      // koncert og finale
+      updateConcert(t, dt);
       // pil mod natmålet
       const tg = h.guide();
       if (tg) { guide.setEnabled(true); guide.position.set(tg.x, 1.9 + Math.sin(t / 220) * 0.12, -tg.y); guide.rotation.y = t / 600; }
