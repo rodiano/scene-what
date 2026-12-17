@@ -194,8 +194,9 @@ Vil I flytte noget, så ret tegnene i `MAP` og kør `npm run check`, som tjekker
    (det er nok, at én på holdet klarer hver stand). Topbjælken og kortet viser holdets stempler,
    og Scenevagten fortæller, hvilke stande der mangler.
 5. **Scenevagten:** Spørgsmålet her lukker op til hovedscenen, som indtil da er skjult under en presenning.
-6. **Finale – i førsteperson:** Når alle online spillere står foran scenen, ser man showet med egne øjne
-   fra publikum i 3D. Holdet stiller sig side om side bagerst på pladsen, med festivalgæster foran og et
+6. **Finale – i førsteperson:** Når alle online spillere står foran scenen, starter finalen. Er der en
+   finalefilm (`media/finale-video.mp4`), vises den først, og resten kommer, når den er færdig (se
+   *Finalefilmen*). Derefter ser man showet med egne øjne fra publikum i 3D. Holdet stiller sig side om side bagerst på pladsen, med festivalgæster foran og et
    rødt scenetæppe med et stort "?" foran scenen. Lyset dæmpes, to følgespots leder over tæppet, der tælles
    ned fra 3, og tæppet falder. Derefter afsløres festivalens navn, dato og sted og til sidst det hemmelige
    hovednavn – med farvede lyskegler, lasere, konfetti og jubel, mens publikum danser med armene i vejret.
@@ -296,11 +297,21 @@ afsnit pr. emne:
   til en anden side styres kun lydstyrken (og på iPhone slet ikke). Uden `finale` bruges den indbyggede syntetiske musik. Lyden starter
   ved første tryk på siden (browsernes regel), og 🔊-knappen slår den fra og til. Demo-filerne
   `media/demo-*.mp3` er lavet med `tools/make-demo-music.py` og må frit udskiftes.
-- **Finalevideo i stedet for bandet:** Læg en video i `media/` med navnet `finale-video.mp4` (eller `.webm`,
-  `.mov`, `.m4v`), eller skriv et YouTube-link eller en sti i `music.finaleVideo`. Så vises videoen stort på
-  scenens LED-væg i stedet for bandet, lige efter at navn og hovednavn er afsløret, og videoens egen lyd erstatter
-  `finale`-musikken. Findes der ingen video, eller kan den ikke afspilles, kommer bandet og `finale`-musikken som
-  før. Brug mp4 (H.264/AAC), som alle browsere kan afspille. Hold filen under 100 MB (GitHubs grænse pr. fil),
+- **Finalefilmen – vises først:** Læg en video i `media/` med navnet `finale-video.mp4` (eller `.webm`,
+  `.mov`, `.m4v`), eller skriv et YouTube-link eller en sti i `music.finaleVideo`. Så starter finalen med filmen,
+  stort midt på skærmen med lyd, og scenen bagved er mørklagt. **Alt det andet kommer først, når filmen er færdig:**
+  lyset dæmpes, nedtælling, tæppet falder, festivalens navn, hovednavn og line-up, og til sidst går bandet på med
+  `finale`-musikken (eller den indbyggede musik). Filmen spilles én gang (ikke i ring).
+  - "Spring over ⏭" under filmen springer kun filmen over. Bagefter springer knappen resten af showet over.
+  - Vil browseren ikke starte filmen med lyd af sig selv (typisk iPhone, hvis man ikke har trykket på siden for
+    nylig), står filmen stille med en stor "▶️ Tryk for at se filmen"-knap, så man ikke går glip af lyden i starten.
+  - Ved et YouTube-link opdager spillet også, når filmen er slut.
+  - Vil I hellere have den gamle rækkefølge (videoen til sidst, i stedet for bandet), så sæt
+    `"finaleVideoFirst": false` i `music`. Findes der ingen video, eller kan den ikke afspilles, kommer resten med
+    det samme som før.
+  - I artefakt-versionen (én fil) er der ingen musik eller video.
+
+  Brug mp4 (H.264/AAC), som alle browsere kan afspille. Hold filen under 100 MB (GitHubs grænse pr. fil),
   gerne langt under, så den indlæses hurtigt på mobil. YouTube-videoer starter med lyd i de fleste browsere,
   fordi spilleren allerede har trykket på siden. Ellers vises YouTubes egen afspilknap. Lukker man finalen, stopper
   videoen, og `finale`-musikken spiller videre fra scenen.

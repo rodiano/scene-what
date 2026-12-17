@@ -901,7 +901,7 @@
       else { col = B.Color3.Lerp(sky.dusk, sky.eve, (d - 0.5) * 2); hemiI = 0.8 - (d - 0.5) * 0.7; sunI = 0.45 - (d - 0.5) * 0.7; glowI = 0.3 + (d - 0.5) * 1.2; }
       // finalen: lyset dæmpes, mens følgespottene leder, og er lidt dæmpet under showet
       const fin = h.finale ? h.finale() : null;
-      const dimTo = !fin ? 1 : fin.mode === 'spots' ? 0.3 : fin.mode === 'show' ? 0.7 : 1;
+      const dimTo = !fin ? 1 : fin.mode === 'spots' ? 0.3 : fin.mode === 'film' ? 0.45 : fin.mode === 'show' ? 0.7 : 1;
       dimK += (dimTo - dimK) * Math.min(1, (t - (dimT || t)) / 1600); dimT = t;
       hemiI *= dimK; sunI *= dimK;
       if (dimK < 0.99) col = B.Color3.Lerp(sky.night, col, dimK);

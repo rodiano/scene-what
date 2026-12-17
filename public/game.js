@@ -3021,6 +3021,7 @@ function stopVideo() {
 // Bandet – eller videoen – går på scenen
 async function stageShow() {
   markShowStart();
+  if (POV.filmShown) { bandOn(); return; } // filmen er allerede vist i starten: nu spiller bandet
   const v = await Promise.race([finaleVideoSource(), sleep(2500).then(() => null)]);
   if (v) showVideo(v); else bandOn();
 }
@@ -3205,6 +3206,61 @@ function hidePov() {
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
 })();
 
+// ---- Filmen først ----
+// Findes der en finalevideo, vises den FØRST (music.finaleVideoFirst, standard true). Når filmen er færdig
+// (eller man springer den over), kommer resten: lyset dæmpes, nedtælling, tæppet falder, navn, hovednavn og bandet.
+const filmFirst = () => musicCfg().finaleVideoFirst !== false;
+function playFilm(v) {
+  return new Promise((done) => {
+    const box = $('povVideo'), pov = $('pov'), btn = $('povUnmute');
+    let over = false, onMsg = null;
+    const finish = () => {
+      if (over) return;
+      over = true; POV.filmEnd = null;
+      if (onMsg) removeEventListener('message', onMsg);
+      pov.classList.remove('film', 'dim');
+      btn.textContent = '🔊 Tryk for lyd';
+      stopVideo();
+      done();
+    };
+    POV.filmEnd = finish; POV.filmShown = true; POV.mode = 'film';
+    stopBackgroundMusic(1200);
+    povCaption('');
+    box.style.top = '';
+    pov.classList.add('film', 'dim');
+    if (v.type === 'youtube') {
+      const q = new URLSearchParams({ autoplay: '1', controls: '1', modestbranding: '1', rel: '0', playsinline: '1', enablejsapi: '1', mute: MUSIC.muted ? '1' : '0' });
+      box.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(v.id)}?${q}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen title="Finalefilm"></iframe>`;
+      const fr = box.querySelector('iframe');
+      MUSIC.video = { type: 'youtube', el: fr };
+      // YouTube fortæller, når filmen er slut (tilstand 0)
+      onMsg = (e) => {
+        if (!/youtube/.test(e.origin)) return;
+        let m; try { m = JSON.parse(e.data); } catch { return; }
+        const st = m.event === 'onStateChange' ? m.info : m.info?.playerState;
+        if (st === 0) finish();
+      };
+      addEventListener('message', onMsg);
+      fr.addEventListener('load', () => { try { fr.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*'); } catch {} });
+    } else {
+      const el = videoElement(PRELOAD.url || v.src);
+      el.loop = false;
+      MUSIC.video = { type: 'file', el, film: true };
+      el.addEventListener('ended', finish, { once: true });
+      el.addEventListener('error', finish, { once: true });
+      try { el.currentTime = 0; } catch {}
+      el.play().catch((e) => {
+        if (e && e.name === 'NotAllowedError') {
+          // browseren vil ikke starte filmen med lyd uden et tryk (typisk iPhone): vis en stor startknap
+          btn.textContent = '▶️ Tryk for at se filmen';
+          btn.hidden = false;
+        } else finish();
+      });
+    }
+    box.classList.add('on');
+  });
+}
+
 function startFinale(d) {
   if (finaleShown) return;
   finaleShown = true;
@@ -3270,7 +3326,11 @@ function runFinale(d) {
     murmurStop(0.5);
     stageShow();
   };
-  $('povSkip').onclick = () => { POV.run++; showAll(); };
+  // under filmen springer knappen kun filmen over; bagefter springer den resten over
+  $('povSkip').onclick = () => {
+    if (POV.filmStage) { POV.filmSkip = true; POV.filmEnd?.(); return; }
+    POV.run++; showAll();
+  };
   $('povClose').onclick = () => {
     hidePov(); burst(STAGE.x + STAGE.w / 2, STAGE.y + 1, 80);
     if (MUSIC.video) { stopVideo(); startFinaleTrack(); } // tilbage på pladsen: musikken spiller fra scenen
@@ -3279,8 +3339,17 @@ function runFinale(d) {
   $('povPoster').onclick = () => { renderPoster(); openModal('posterModal'); };
 
   (async () => {
+    POV.filmShown = false; POV.filmSkip = false; POV.filmEnd = null;
+    if (filmFirst()) {
+      POV.filmStage = true;
+      const v = await Promise.race([finaleVideoSource(), sleep(2500).then(() => null)]);
+      if (v && alive() && !POV.filmSkip) await playFilm(v);
+      POV.filmStage = false;
+      if (!alive()) return;
+      if (POV.filmShown) { POV.mode = 'house'; await sleep(600); if (!alive()) return; }
+    }
     murmurStart();
-    povCaption('Hele holdet er samlet foran scenen…');
+    povCaption(POV.filmShown ? 'Og nu… hele holdet står klar foran scenen…' : 'Hele holdet er samlet foran scenen…');
     await sleep(2800); if (!alive()) return;
     $('pov').classList.add('dim', 'pulse');
     stopBackgroundMusic(2500);

@@ -525,3 +525,11 @@ body.pov-fp #hudTop, body.pov-fp #stampBar, body.pov-fp #stageBanner, body.pov-f
 body.pov-fp #minimap, body.pov-fp #joystick, body.pov-fp #actionBtn, body.pov-fp #controlsHint, body.pov-fp #canvas { visibility: hidden; }
 .pov.fp .pov-lineup { transition: opacity 1.2s; }
 .pov.fp.band-on .pov-lineup { opacity: 0; pointer-events: none; } /* når bandet spiller, skal man kunne se scenen */
+
+/* Finalefilmen vises først – stort midt på skærmen, før resten af showet */
+.pov.film .pov-video { position: fixed; top: max(64px, 10vh); bottom: max(56px, 9vh); left: 3vw; right: 3vw; z-index: 6; }
+.pov.film .pov-video video, .pov.film .pov-video iframe { box-shadow: 0 0 0 2px rgba(255,255,255,0.15), 0 0 60px rgba(0,0,0,0.8), 0 0 90px rgba(123,47,247,0.4); }
+.pov.film .pov-unmute { position: fixed; top: 50%; z-index: 7; white-space: nowrap; }
+.pov.film .pov-screen, .pov.film .pov-lineup { visibility: hidden; }
+.pov.film::after { content: ''; position: absolute; inset: 0; background: rgba(5, 2, 15, 0.6); pointer-events: none; z-index: 5; } /* mørkt bag filmen */
+.pov.film .pov-stage { transform: none; left: 0; right: 0; margin: 0 auto; } /* ellers regnes filmens placering fra scenen i stedet for skærmen */
