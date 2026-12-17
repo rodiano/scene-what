@@ -1021,6 +1021,7 @@ async function goTired(leftConcert = false) {
     stopVideo();
     stopFinaleTrack(2500);
   }
+  stopBackgroundMusic(2500); // baggrundsmusikken kan spille efter en film, der afslørede det hele
   NIGHT.stage = 'tired'; saveNight();
   tiredRunning = false;
   cricketsStart();
@@ -3209,7 +3210,28 @@ function hidePov() {
 // ---- Filmen først ----
 // Findes der en finalevideo, vises den FØRST (music.finaleVideoFirst, standard true). Når filmen er færdig
 // (eller man springer den over), kommer resten: lyset dæmpes, nedtælling, tæppet falder, navn, hovednavn og bandet.
-const filmFirst = () => musicCfg().finaleVideoFirst !== false;
+const filmFirst = () => musicCfg().finaleVideoFirst !== false || filmReveals();
+// music.finaleVideoReveals: filmen afslører selv navn, sted og hovednavn. Så vises bagefter kun plakaten
+// (alle kunstnere, dato og sted) med baggrundsmusikken – uden nedtælling og tæppe.
+const filmReveals = () => !!musicCfg().finaleVideoReveals;
+function startBackgroundMusic() {
+  const m = musicCfg();
+  if (!m.background || MUSIC.bg) return;
+  MUSIC.bg = makeTrack(m.background, clampVol(m.backgroundVolume, 0.35));
+  spatialAudio();
+  MUSIC.bg.play().then(() => { MUSIC.bg && (MUSIC.bg._pending = false); }).catch(() => { if (MUSIC.bg) { MUSIC.bg._pending = true; soundHintShown = false; soundHint(); } });
+}
+// efter en film, der selv har afsløret det hele: til koncerten med plakaten fremme
+function filmThenPoster(P) {
+  POV.curtain = 'gone'; POV.led = headlinerText(P); POV.mode = 'show'; POV.band = true;
+  hidePov();
+  markShowStart(); // natten kommer stay.tiredAfterSeconds efter filmen
+  startBackgroundMusic();
+  cheer(1.1);
+  burst(STAGE.x + STAGE.w / 2, STAGE.y + 1, 120);
+  renderPoster(); openModal('posterModal');
+  updateHud();
+}
 function playFilm(v) {
   return new Promise((done) => {
     const box = $('povVideo'), pov = $('pov'), btn = $('povUnmute');
@@ -3346,6 +3368,7 @@ function runFinale(d) {
       if (v && alive() && !POV.filmSkip) await playFilm(v);
       POV.filmStage = false;
       if (!alive()) return;
+      if (POV.filmShown && filmReveals()) { filmThenPoster(P); return; }
       if (POV.filmShown) { POV.mode = 'house'; await sleep(600); if (!alive()) return; }
     }
     murmurStart();
@@ -3513,7 +3536,7 @@ function unlockMusic() {
   MUSIC.unlocked = true;
   initAudio();
   AC?.resume?.().catch(() => {});
-  if (m.background && !G.finale) {
+  if (m.background && (!G.finale || (m.finaleVideoReveals && NIGHT.stage === 'day'))) {
     MUSIC.bg = makeTrack(m.background, clampVol(m.backgroundVolume, 0.35));
     spatialAudio();
     MUSIC.bg.play().then(() => { MUSIC.bg && (MUSIC.bg._pending = false); }).catch(() => { if (MUSIC.bg) MUSIC.bg._pending = true; soundHint(); });

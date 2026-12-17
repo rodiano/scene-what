@@ -196,7 +196,8 @@ Vil I flytte noget, så ret tegnene i `MAP` og kør `npm run check`, som tjekker
 5. **Scenevagten:** Spørgsmålet her lukker op til hovedscenen, som indtil da er skjult under en presenning.
 6. **Finale – i førsteperson:** Når alle online spillere står foran scenen, starter finalen. Er der en
    finalefilm (`media/finale-video.mp4`), vises den først, og resten kommer, når den er færdig (se
-   *Finalefilmen*). Derefter ser man showet med egne øjne fra publikum i 3D. Holdet stiller sig side om side bagerst på pladsen, med festivalgæster foran og et
+   *Finalefilmen*). Afslører filmen selv navn og sted (`finaleVideoReveals`), åbner plakaten bare bagefter med
+   baggrundsmusik. Derefter ser man showet med egne øjne fra publikum i 3D. Holdet stiller sig side om side bagerst på pladsen, med festivalgæster foran og et
    rødt scenetæppe med et stort "?" foran scenen. Lyset dæmpes, to følgespots leder over tæppet, der tælles
    ned fra 3, og tæppet falder. Derefter afsløres festivalens navn, dato og sted og til sidst det hemmelige
    hovednavn – med farvede lyskegler, lasere, konfetti og jubel, mens publikum danser med armene i vejret.
@@ -309,6 +310,12 @@ afsnit pr. emne:
   - Vil I hellere have den gamle rækkefølge (videoen til sidst, i stedet for bandet), så sæt
     `"finaleVideoFirst": false` i `music`. Findes der ingen video, eller kan den ikke afspilles, kommer resten med
     det samme som før.
+  - **Afslører filmen selv navn og sted?** Sæt `"finaleVideoReveals": true` i `music` (det er slået til i
+    `config/festival.json`, fordi vores film slutter med "VI SKAL PÅ VIG FESTIVAL 2027"). Så kommer der ingen
+    nedtælling, intet tæppe og ingen afsløring bagefter. Når filmen er færdig (eller springes over), åbner plakaten
+    med festivalens navn, dato, sted, hovednavn og alle kunstnere, og baggrundsmusikken (`music.background`)
+    spiller. Plakaten kan lukkes, og man spiller videre ved scenen. Kan filmen ikke afspilles, kører det normale
+    show i stedet.
   - I artefakt-versionen (én fil) er der ingen musik eller video.
 
   Brug mp4 (H.264/AAC), som alle browsere kan afspille. Hold filen under 100 MB (GitHubs grænse pr. fil),
