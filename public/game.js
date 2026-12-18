@@ -95,7 +95,15 @@ const G = {
   explored: new Uint8Array(W * H),
   es: null,
 };
-const mySolved = () => new Set(G.players.get(G.pid)?.solved || []);
+// Admin, der ser med (tilskuer): følger én spiller (follow = id) eller ser hele banen (follow = null)
+const SPEC = { follow: null, last: null, watch: {}, watchAt: 0, infoOpen: true, barSig: '', infoAt: 0 };
+// "Min" spiller – eller den spiller, tilskueren følger
+const viewPid = () => (G.spectator ? SPEC.follow : G.pid);
+const specOverview = () => !!G.spectator && !SPEC.follow;
+const mySolved = () => {
+  if (specOverview()) { const all = new Set(); for (const p of G.players.values()) for (const k of p.solved || []) all.add(k); return all; }
+  return new Set(G.players.get(viewPid())?.solved || []);
+};
 // Ægte 3D (prøveversion): ?3d=1 slår til, ?3d=0 slår fra – se start3D()
 const USE3D = (() => {
   let q = null;
@@ -253,6 +261,7 @@ if (urlCode) $('codeInput').value = urlCode;
 // Lobbyen startes først, når julegaven er pakket op (se giftGate nederst)
 function startLobby() {
   showScreen('lobby');
+  updateSpectateButtons();
   // Kommer man fra et delt link eller en QR-kode, går man direkte til karaktervalg
   if (urlCode && !loadCreds(urlCode)) {
     $('lobbyError').textContent = '⏳ Forbinder til spillet…';
@@ -376,6 +385,7 @@ async function gotoCharacter(code) {
   $('colorGrid').onclick = (e) => { const b = e.target.closest('[data-c]'); if (b) { color = b.dataset.c; render(); } };
   render();
   try { $('nameInput').value = localStorage.getItem('festival:name') || ''; } catch {}
+  updateSpectateButtons();
   showScreen('character');
 
   $('joinBtn').onclick = async () => {
@@ -399,14 +409,15 @@ async function gotoCharacter(code) {
 // ====================================================================
 function startGame(code, creds) {
   G.code = code; G.pid = creds.pid; G.token = creds.token;
+  G.spectator = !!creds.spec;
   $('hudCode').textContent = code;
   $('teamCode').textContent = code;
-  loadExplored();
+  if (G.spectator) startSpectating(); else loadExplored();
   showScreen('game');
   applyTilt();
   resize();
   connect();
-  if (USE3D) start3D();
+  if (USE3D && !G.spectator) start3D(); // tilskuere starter i overblikket (2D)
   requestAnimationFrame(loop);
   setTimeout(() => { $('controlsHint').style.opacity = '0'; }, 9000);
 }
@@ -418,6 +429,8 @@ function connect() {
   es.addEventListener('init', (e) => {
     const d = JSON.parse(e.data);
     G.config = d.config;
+    if (d.spectator && !G.spectator) { G.spectator = true; startSpectating(); }
+    if (d.watch) { SPEC.watch = d.watch; SPEC.watchAt = Date.now(); }
     // har man allerede trykket på siden, må musikken starte med det samme
     setTimeout(() => { try { if (navigator.userActivation?.hasBeenActive) unlockMusic(); } catch {} }, 0); // efter finale-tjekket herunder
     setPlayers(d.players, true);
@@ -427,6 +440,12 @@ function connect() {
     G.helps = new Map(d.help.map((h) => [h.rid, h]));
     for (const h of d.help) if (h.pid === G.pid) G.myHelpRid[h.post] = h.rid;
     renderChat(); renderHelps(); renderPoster(); updateHud();
+    if (G.spectator) { // admin ser med: ingen nat, finaleshow eller video på denne enhed
+      G.admin = true; $('adminBtn').classList.remove('hidden');
+      if (d.finale) G.finale = d.finale;
+      renderSpec(); updateHud();
+      return;
+    }
     setTimeout(() => preloadFinaleVideo(), 4000); // når spillet er kommet i gang
     activateAdmin();
     loadNight();
@@ -493,8 +512,10 @@ function connect() {
     G.finale = d;
     G.poster = d.poster;
     renderPoster();
+    if (G.spectator) { toast('🎬 Finalen er gået i gang for holdet! Plakaten ligger under 🎤', 6000); cheer(0.6); updateHud(); return; }
     startFinale(d);
   });
+  es.addEventListener('watch', (e) => { SPEC.watch = JSON.parse(e.data); SPEC.watchAt = Date.now(); renderSpecInfo(); });
   es.onerror = () => {
     // EventSource genforbinder selv. Hvis serveren ikke kender os længere, gå tilbage til lobby.
     setTimeout(async () => {
@@ -522,6 +543,7 @@ function setPlayers(list, isInit) {
     }
   }
   for (const id of [...G.players.keys()]) if (!seen.has(id)) G.players.delete(id);
+  if (G.spectator) { if (SPEC.follow && !G.players.has(SPEC.follow)) specFollow(null); renderSpecBar(); }
   updateHud();
   if (!$('teamModal').classList.contains('hidden')) renderTeam();
 }
@@ -645,6 +667,166 @@ $('admFinale').onclick = async () => {
 };
 
 // ====================================================================
+// Admin ser med (tilskuer): joiner et spil uden at spille med. Overblik over hele banen,
+// eller følg én spiller ad gangen (også i 3D). Tæller ikke med på holdet.
+// ====================================================================
+const storedAdminKey = () => { try { return tabStore.getItem('festival:adminkey'); } catch { return null; } };
+function updateSpectateButtons() {
+  const on = !!storedAdminKey();
+  $('spectateBtn').classList.toggle('hidden', !on);
+  $('charSpectate').classList.toggle('hidden', !on);
+}
+async function spectate(code) {
+  let name = 'Admin';
+  try { name = localStorage.getItem('festival:name') || 'Admin'; } catch {}
+  const r = await api(`/api/s/${code}/join`, { spectate: true, key: storedAdminKey(), name });
+  const creds = { pid: r.pid, token: r.token, spec: true };
+  saveCreds(code, creds);
+  startGame(code, creds);
+}
+$('spectateBtn').onclick = async () => {
+  const code = $('codeInput').value.trim().toUpperCase();
+  if (code.length < 4) { $('lobbyError').textContent = 'Skriv spillets kode først'; $('codeInput').focus(); return; }
+  $('lobbyError').textContent = '⏳ Forbinder til spillet…';
+  try {
+    await api(`/api/s/${code}`);
+    history.replaceState(null, '', `/?s=${code}`);
+    $('lobbyError').textContent = '';
+    await spectate(code);
+  } catch (e) { $('lobbyError').textContent = e.message; }
+};
+$('charSpectate').onclick = async () => {
+  $('charError').textContent = '';
+  try { await spectate(G.code); } catch (e) { $('charError').textContent = e.message; }
+};
+function startSpectating() {
+  document.body.classList.add('spectating', 'spec-overview');
+  G.explored.fill(1); // admin ser hele banen
+  G.me = { x: W / 2, y: H / 2, dir: 'down', moving: false }; // kameraets punkt (ikke en spiller)
+  SPEC.follow = null;
+  $('specBar').classList.remove('hidden'); $('specInfo').classList.remove('hidden');
+}
+function specUpdate(dt) {
+  for (const p of G.players.values()) { const k = Math.min(1, dt * 10); p.rx += (p.x - p.rx) * k; p.ry += (p.y - p.ry) * k; }
+  const f = SPEC.follow && G.players.get(SPEC.follow);
+  if (f) {
+    const px = f.sleep ? f.sleep.x : f.rx, py = f.sleep ? f.sleep.y : f.ry;
+    // i 3D drejer kameraet med den retning, spilleren går
+    const L = SPEC.last;
+    if (L && dt > 0 && look.id === null) {
+      const vx = (px - L.x) / dt, vy = (py - L.y) / dt;
+      if (Math.hypot(vx, vy) > 0.8) { let d = Math.atan2(vx, -vy) - CAM.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); CAM.yaw += d * Math.min(1, dt * 3.5); }
+    }
+    SPEC.last = { x: px, y: py };
+    G.me.x = px; G.me.y = py; G.me.dir = f.dir; G.me.moving = f.moving;
+  } else { SPEC.last = null; G.me.x = W / 2; G.me.y = H / 2; G.me.moving = false; }
+  updateNpcs(dt);
+  updateAmbient(dt, performance.now());
+  spatialAudio();
+  if (performance.now() - SPEC.infoAt > 1000) { SPEC.infoAt = performance.now(); renderSpecInfo(); }
+}
+function specFollow(id) {
+  const next = id && G.players.has(id) ? id : null;
+  const changed = next !== SPEC.follow;
+  SPEC.follow = next; SPEC.last = null;
+  document.body.classList.toggle('spec-overview', !next);
+  if (!next && G3D) stop3D(); // overblikket er altid hele banen i 2D
+  if (next) {
+    const p = G.players.get(next);
+    G.me.x = p.sleep ? p.sleep.x : p.rx; G.me.y = p.sleep ? p.sleep.y : p.ry;
+    CAM.yaw = { up: 0, right: Math.PI / 2, down: Math.PI, left: -Math.PI / 2 }[p.dir] ?? CAM.yaw; CAM.pitch = -0.06;
+    if (changed) toast(`👁️ Du følger ${esc(p.avatar)} ${esc(p.name)}`, 1600);
+  }
+  cam.init = false; // kameraet hopper direkte hen
+  applyTilt();
+  SPEC.barSig = ''; renderSpec(); updateHud();
+}
+function specTap(w) {
+  const lift = !G3D && specOverview() ? 16 / (TILE * view.scale) : 0.4; // markøren i overblikket sidder over figuren
+  let best = null, bd = G3D ? 1.3 : Math.max(1.3, 26 / (TILE * view.scale));
+  for (const p of G.players.values()) {
+    const x = p.sleep ? p.sleep.x : p.rx, y = (p.sleep ? p.sleep.y : p.ry) - lift;
+    const d = Math.hypot(w.x - x, w.y - y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  if (best) specFollow(best.id);
+}
+const specAv = (p) => { const ph = G.photos.get(p.id); return `<span class="spec-av" style="--c:${esc(p.color)}">${ph ? `<img src="${esc(ph.src)}" alt="">` : esc(p.avatar)}</span>`; };
+const openHelp = (pid) => [...G.helps.values()].some((h) => h.pid === pid && !h.done);
+function specStatus(p) {
+  if (p.sleep) return p.sleep.w === 'tent' ? '😴 Sover i telt' : '😴 Sover i sommerhuset';
+  if (p.atStage) return '🎤 Ved hovedscenen';
+  return `📍 ${zoneAt(p.x, p.y)}`;
+}
+const agoText = (ms) => { const s = Math.round(ms / 1000); return s < 20 ? 'lige nu' : s < 60 ? `for ${Math.round(s / 10) * 10} sek. siden` : `for ${Math.round(s / 60)} min. siden`; };
+function curOf(pid) { const c = SPEC.watch?.[pid]?.cur; return c ? { ...c, ago: (c.age || 0) + (Date.now() - SPEC.watchAt) } : null; }
+function renderSpec() { renderSpecBar(); renderSpecInfo(); }
+function renderSpecBar() {
+  if (!G.spectator) return;
+  const list = [...G.players.values()];
+  const sig = SPEC.follow + '|' + list.map((p) => [p.id, p.name, p.online, p.color, !!G.photos.get(p.id), openHelp(p.id), !!p.sleep].join(',')).join(';');
+  if (sig === SPEC.barSig) return;
+  SPEC.barSig = sig;
+  $('specBar').innerHTML = `<button type="button" data-f="" class="${SPEC.follow ? '' : 'sel'}">🗺️ Overblik</button>` +
+    list.map((p) => `<button type="button" data-f="${esc(p.id)}" class="${SPEC.follow === p.id ? 'sel' : ''} ${p.online ? '' : 'off'}" title="Følg ${esc(p.name)}">${specAv(p)}${esc(p.name)}${p.sleep ? ' 😴' : ''}${openHelp(p.id) ? ' 🆘' : ''}</button>`).join('');
+}
+function renderSpecInfo() {
+  if (!G.spectator) return;
+  const el = $('specInfo');
+  const f = SPEC.follow && G.players.get(SPEC.follow);
+  const tg = (open) => `<button type="button" class="si-toggle" data-t="1" aria-label="${open ? 'Skjul detaljer' : 'Vis detaljer'}">${open ? '▾' : '▴'}</button>`;
+  let html;
+  if (!SPEC.infoOpen) html = `<div class="si-head">${f ? specAv(f) + esc(f.name) : '👥 Holdet'}${tg(false)}</div>`;
+  else if (f) {
+    const gates = Object.keys(POSTS).filter((k) => POSTS[k].route === f.route);
+    const mark = (k, dim) => `<span title="${esc(POSTS[k].name)}" style="opacity:${f.solved.includes(k) ? 1 : dim}">${POSTS[k].emoji}</span>`;
+    const c = curOf(f.id);
+    const help = [...G.helps.values()].find((h) => h.pid === f.id && !h.done);
+    html = `<div class="si-head">${specAv(f)}<span>${esc(f.name)}${f.online ? '' : ' <span class="si-mute">(offline)</span>'}</span>${tg(true)}</div>
+      <div class="si-row">${esc(specStatus(f))}</div>
+      <div class="si-row">🚧 ${gates.map((k) => mark(k, 0.35)).join(' ')} · 🎟️ ${stationIds().map((k) => mark(k, 0.3)).join('')} · ${esc(POSTS.finale?.name || 'Scenevagten')} ${f.solved.includes('finale') ? '✅' : '–'}</div>
+      ${c ? `<div class="si-q">${esc(c.emoji)} <b>${esc(c.postName)}</b> <span class="si-mute">${agoText(c.ago)}</span><br><i>“${esc(c.q)}”</i><br><span class="si-ans">Svar: ${esc(c.answer)}</span> <span class="si-mute">· ${c.wrong} forkerte · ${c.hints}/${c.hintsTotal} hints</span></div>` : ''}
+      ${help ? `<div class="si-row si-help">🆘 Beder holdet om hjælp ved ${esc(help.postName)}</div>` : ''}`;
+  } else {
+    const list = [...G.players.values()];
+    html = `<div class="si-head">👥 Holdet <span class="si-mute">· tryk for at følge</span>${tg(true)}</div>` + (list.length
+      ? list.map((p) => {
+        const c = curOf(p.id);
+        return `<div class="si-p" data-f="${esc(p.id)}">${specAv(p)}<div><b>${esc(p.name)}</b>${p.online ? '' : ' <span class="si-mute">offline</span>'}${openHelp(p.id) ? ' 🆘' : ''}<small>${esc(specStatus(p))}${c ? ` · ${esc(c.emoji)} ${esc(c.postName)} (${c.wrong} forkerte)` : ''}</small></div></div>`;
+      }).join('')
+      : '<div class="si-row si-mute">Ingen spillere endnu – del koden 🔑</div>');
+  }
+  if (html !== el._html) { el._html = html; el.innerHTML = html; }
+  el.classList.toggle('min', !SPEC.infoOpen);
+}
+$('specInfo').addEventListener('click', (e) => {
+  if (e.target.closest('[data-t]')) { SPEC.infoOpen = !SPEC.infoOpen; renderSpecInfo(); return; }
+  const r = e.target.closest('[data-f]'); if (r) specFollow(r.dataset.f);
+});
+$('specBar').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) specFollow(b.dataset.f || null); };
+$('teamList').addEventListener('click', (e) => { const b = e.target.closest('[data-follow]'); if (b) { closeModal('teamModal'); specFollow(b.dataset.follow); } });
+// Overblikket: hver spiller som et tydeligt mærke med navn (figurerne er små, når hele banen vises)
+function drawSpecMarkers(ps) {
+  const { w, h, scale } = view;
+  ctx.font = 'bold 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const p of ps) {
+    const x = p.sleep ? p.sleep.x : p.rx, y = p.sleep ? p.sleep.y : p.ry;
+    const sx = (x - cam.x) * TILE * scale + w / 2, sy = (y - cam.y) * TILE * scale + h / 2 - 16;
+    ctx.globalAlpha = p.online ? 1 : 0.5;
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.arc(sx + 1, sy + 2, 15, 0, 7); ctx.fill();
+    ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(sx, sy, 15, 0, 7); ctx.fill();
+    drawHead(p, sx, sy, 12);
+    if (p.sleep) emoji('😴', sx + 14, sy - 12, 14);
+    if (openHelp(p.id)) emoji('🆘', sx - 15, sy - 12, 14);
+    ctx.font = 'bold 12px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const tw = ctx.measureText(p.name).width + 10;
+    ctx.fillStyle = 'rgba(27,16,55,.88)'; roundRect(sx - tw / 2, sy + 18, tw, 16, 8); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.fillText(p.name, sx, sy + 26.5);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ====================================================================
 // HUD
 // ====================================================================
 function stationIds() { return Object.keys(POSTS).filter((k) => POSTS[k].kind === 'station'); }
@@ -674,8 +856,8 @@ function updateHud() {
   $('chatBadge').textContent = G.unreadChat;
   $('chatBadge').classList.toggle('hidden', G.unreadChat === 0);
 
-  // Mål / objective
-  const me = G.players.get(G.pid);
+  // Mål / objective (tilskuer: målet for den, man følger)
+  const me = G.players.get(viewPid());
   let obj = '';
   if (!me) obj = '';
   else if (NIGHT.stage === 'morning') obj = '☀️ Godmorgen! Tak for i går – vi ses på festivalen 🎪';
@@ -694,13 +876,15 @@ function updateHud() {
     else obj = team ? '🎟️ Holdet har alle stande! Find Scenevagten ved det store hegn mod nord' : '🎟️ Du har stemplerne! Find Scenevagten ved det store hegn mod nord';
     if (!route) obj = '';
   }
+  if (G.spectator) obj = me ? `👁️ ${me.avatar} ${me.name}: ${me.sleep ? '😴 Sover' : obj.replace(/\bDu\b/g, me.name).replace(/\bdu\b/g, me.name)}` : `👁️ Du ser med som admin · ${G.players.size} ${G.players.size === 1 ? 'spiller' : 'spillere'} – tryk på en figur for at følge den`;
   $('objective').textContent = obj;
+  if (G.spectator) renderSpec();
   updateStageBanner();
 }
 
 function updateStageBanner() {
   const me = G.players.get(G.pid);
-  if (!G3D && !G.finale && mySolved().has('finale')) prefetch3D();
+  if (!G3D && !G.finale && !G.spectator && mySolved().has('finale')) prefetch3D();
   const el = $('stageBanner');
   if (!me || G.finale || !G.me || !(mySolved().has('finale') && inRect(STAGE.crowd, G.me.x, G.me.y))) {
     el.classList.add('hidden');
@@ -750,6 +934,7 @@ function renderTeam() {
       <div class="av" style="border-color:${esc(p.color)}">${G.photos.get(p.id) ? `<img src="${esc(G.photos.get(p.id).src)}" alt="">` : esc(p.avatar)}</div>
       <div class="info"><b>${esc(p.name)}${p.id === G.pid ? ' (dig)' : ''}${p.admin ? ' 🛠️' : ''}</b>
         <small>${esc(status)} · 🎟️ ${team ? stamps : Math.min(stamps, need)}${team ? '' : '/' + need}</small></div>
+      ${G.spectator ? `<button class="btn small follow" data-follow="${esc(p.id)}">👁️ Følg</button>` : ''}
       <div class="dot ${p.online ? 'on' : ''}" title="${p.online ? 'Online' : 'Offline'}"></div>
     </div>`;
   }).join('');
@@ -973,7 +1158,7 @@ function markShowStart() {
   NIGHT.showAt = Date.now(); saveNight();
 }
 function nightTick() {
-  if (!G.code || !G.finale || NIGHT.stage !== 'day') return;
+  if (!G.code || !G.finale || NIGHT.stage !== 'day' || G.spectator) return;
   if (!NIGHT.showAt) { if (POV.active) return; markShowStart(); } // under showet starter uret først, når bandet går på
   if (Date.now() - NIGHT.showAt >= tiredAfterMs()) goTired();
 }
@@ -1453,7 +1638,13 @@ addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
   if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(k)) { keys.add(k); e.preventDefault(); }
-  if ((k === 'e' || k === ' ' || k === 'enter') && !anyModalOpen()) { interactNearest(); e.preventDefault(); }
+  if (G.spectator && !anyModalOpen() && $('game').classList.contains('active') && (k === 'arrowleft' || k === 'arrowright' || k === 'o')) { // ←/→ skifter spiller, O = overblik
+    keys.delete(k); e.preventDefault();
+    if (k === 'o') specFollow(null);
+    else { const ids = [null, ...G.players.keys()]; const i = ids.indexOf(SPEC.follow); specFollow(ids[(i + (k === 'arrowright' ? 1 : ids.length - 1)) % ids.length]); }
+    return;
+  }
+  if ((k === 'e' || k === ' ' || k === 'enter') && !anyModalOpen() && !G.spectator) { interactNearest(); e.preventDefault(); }
   if (k === 'c' && !anyModalOpen() && $('game').classList.contains('active')) $('camBtn').click(); // C = skift kamera
 });
 addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
@@ -1466,7 +1657,8 @@ const canvas = $('canvas');
 const look = { id: null, x: 0, y: 0 };
 canvas.addEventListener('contextmenu', (e) => { if (personCam()) e.preventDefault(); });
 canvas.addEventListener('pointerdown', (e) => {
-  if (personCam() && (joy.id !== null || e.button === 2 || e.shiftKey) && look.id === null) {
+  if (personCam() && (joy.id !== null || e.button === 2 || e.shiftKey || G.spectator) && look.id === null) { // tilskuer: træk = kig rundt
+    if (G.spectator) look.t = performance.now();
     look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY; canvas.setPointerCapture(e.pointerId); return;
   }
   if (joy.id !== null) return;
@@ -1496,7 +1688,11 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 const endJoy = (e) => {
-  if (e.pointerId === look.id) { look.id = null; return; }
+  if (e.pointerId === look.id) {
+    look.id = null;
+    if (G.spectator && performance.now() - (look.t || 0) < 300) handleTap(e.clientX, e.clientY);
+    return;
+  }
   if (e.pointerId !== joy.id) return;
   if (!joy.active && performance.now() - joy.t < 400) handleTap(e.clientX, e.clientY);
   joy.id = null; joy.active = false; joy.dx = joy.dy = 0;
@@ -1509,7 +1705,7 @@ canvas.addEventListener('pointercancel', endJoy);
 // ---- 3D-kamera: hele banen vippes bagover med perspektiv (CSS 3D, udføres af grafikkortet) ----
 const TILT_KEY = 'festival:tilt';
 function tiltOn() { try { return localStorage.getItem(TILT_KEY) !== '0'; } catch { return true; } }
-function applyTilt() { canvas.classList.toggle('tilt', tiltOn() && !G3D && !USE3D); const cb = $('tiltToggle'); if (cb) cb.checked = tiltOn(); atmoCache = null; resize(); }
+function applyTilt() { canvas.classList.toggle('tilt', tiltOn() && !G3D && !USE3D && !specOverview()); const cb = $('tiltToggle'); if (cb) cb.checked = tiltOn(); atmoCache = null; resize(); }
 // Fra skærmkoordinat til punkt på det (vippede) lærred: løs perspektiv-afbildningen for planet z = 0
 function clientToCanvas(cx, cy) {
   if (!canvas.classList.contains('tilt')) return { x: cx, y: cy };
@@ -1531,6 +1727,7 @@ function handleTap(cx, cy) {
   let w;
   if (G3D) { w = G3D.pickTile(cx, cy); if (!w) return; }
   else { const c = clientToCanvas(cx, cy); w = screenToWorld(c.x, c.y); }
+  if (G.spectator) { specTap(w); return; }
   const tx = Math.floor(w.x), ty = Math.floor(w.y);
   const post = interactivePostAt(tx, ty);
   if (!post) { if (pitchSpot() && Math.hypot(w.x - G.me.x, w.y - G.me.y) < 1.6) pitchTent(); return; }
@@ -1609,6 +1806,7 @@ function onBump(post) {
 
 const me0 = () => G.me;
 function update(dt) {
+  if (G.spectator) { specUpdate(dt); return; }
   if (!G.me) return;
   let vx = 0, vy = 0;
   if (!anyModalOpen() && NIGHT.stage !== 'asleep') {
@@ -2370,6 +2568,15 @@ function render(t, dt) {
     cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k; cam.init = true;
   }
   if (view.overview) { cam.x = W / 2; cam.y = H / 2; view.scale = Math.min(view.w / (W * TILE), view.h / (H * TILE)); } // kun ?debug=1: hele kortet
+  else if (specOverview()) { // admin ser med: hele banen på én gang (lidt luft til knapperne øverst og nederst)
+    const top = 96, bottom = 64;
+    view.scale = Math.min(view.w / (W * TILE), (view.h - top - bottom) / (H * TILE));
+    // kortet lægges lige under knapperne øverst, så holdlisten nederst ikke dækker det
+    // og på brede skærme til venstre for holdlisten, der står i højre side
+    const mapW = W * TILE * view.scale, panel = SPEC.infoOpen ? 390 : 0;
+    const left = view.w - mapW >= panel + 20 && panel ? (view.w - panel - mapW) / 2 : (view.w - mapW) / 2;
+    cam.x = (view.w / 2 - left) / (TILE * view.scale); cam.y = (view.h / 2 - top) / (TILE * view.scale);
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = '#10131c'; ctx.fillRect(0, 0, w, h);
   ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * (w / 2 - cam.x * TILE * scale), dpr * (h / 2 - cam.y * TILE * scale));
@@ -2401,7 +2608,8 @@ function render(t, dt) {
     .map((n) => ({ npc: n, ry: n.y }));
   const actors = [...ps.map((p) => ({ p, ry: p.sleep ? p.sleep.y : p.ry })), ...npcView].sort((a, b) => a.ry - b.ry);
   const feet = (a) => a.ry + 0.35;
-  const drawActor = (a) => (a.p ? (a.p.sleep ? (a.p.sleep.w === 'tent' && drawSleepTent(a.p, t)) : drawPlayer(a.p, t, a.p.id === G.pid)) : drawFigure({ ...a.npc, emote: a.npc.emote && a.npc.emote.until > t ? a.npc.emote : null }, t));
+  const vp = viewPid();
+  const drawActor = (a) => (a.p ? (a.p.sleep ? (a.p.sleep.w === 'tent' && drawSleepTent(a.p, t)) : drawPlayer(a.p, t, a.p.id === vp)) : drawFigure({ ...a.npc, emote: a.npc.emote && a.npc.emote.until > t ? a.npc.emote : null }, t));
   let pi = 0;
   while (pi < actors.length && feet(actors[pi]) < y0) drawActor(actors[pi++]);
   for (let y = y0; y <= y1; y++) {
@@ -2415,7 +2623,7 @@ function render(t, dt) {
   if (ps.some((p) => p.sleep?.w === 'house')) drawZzz(DOOR_POS.x * TILE + 26, (DOOR_POS.y - 2.2) * TILE, t, 'h');
 
   // navneskilte og skilte øverst, så de altid kan læses
-  for (const p of ps) if (!p.sleep) drawPlayerTag(p, t, p.id === G.pid);
+  if (!specOverview()) for (const p of ps) if (!p.sleep) drawPlayerTag(p, t, p.id === vp);
   for (const l of LABELS) {
     if (l.village && !villageOpen()) continue;
     ctx.font = 'bold 13px system-ui, sans-serif';
@@ -2431,13 +2639,13 @@ function render(t, dt) {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     if (hiddenStage(x, y) || (G.finale && inRect(STAGE, x + 0.5, y + 0.5))) continue;
     if (!G.explored[y * W + x]) fogDark.rect(x * TILE - 0.5, y * TILE - 0.5, TILE + 1, TILE + 1);
-    else if (G.me && Math.hypot(x + 0.5 - G.me.x, y + 0.5 - G.me.y) > 6) fogDim.rect(x * TILE, y * TILE, TILE, TILE);
+    else if (G.me && !specOverview() && Math.hypot(x + 0.5 - G.me.x, y + 0.5 - G.me.y) > 6) fogDim.rect(x * TILE, y * TILE, TILE, TILE);
   }
   ctx.fillStyle = 'rgba(16,19,28,.28)'; ctx.fill(fogDim);
   ctx.fillStyle = '#10131c'; ctx.fill(fogDark);
   // vis medspillere selv i tågen, så man kan finde hinanden
   for (const p of ps) {
-    if (p.id === G.pid || p.sleep) continue;
+    if (p.id === vp || p.sleep) continue;
     const tx = Math.floor(p.rx), ty = Math.floor(p.ry);
     if (tx >= 0 && ty >= 0 && tx < W && ty < H && !G.explored[ty * W + tx]) {
       ctx.globalAlpha = 0.75; drawHead(p, p.rx * TILE, p.ry * TILE - 4, 10); ctx.globalAlpha = 1;
@@ -2457,8 +2665,9 @@ function render(t, dt) {
     ctx.globalCompositeOperation = 'source-over';
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
+  if (specOverview()) drawSpecMarkers(ps);
   for (const p of ps) {
-    if (p.id === G.pid || !p.online || p.sleep) continue;
+    if (p.id === vp || !p.online || p.sleep) continue;
     const sx = (p.rx - cam.x) * TILE * scale + w / 2, sy = (p.ry - cam.y) * TILE * scale + h / 2;
     if (sx > 0 && sx < w && sy > 0 && sy < h) continue;
     const ang = Math.atan2(sy - h / 2, sx - w / 2);
@@ -2498,7 +2707,7 @@ async function start3D() {
       BABYLON: window.BABYLON, canvas: c3, bunting: BUNTING,
       world: { MAP, W, H, POSTS, LEGEND, STAGE, VILLAGE },
       hooks: {
-        me: () => G.me, meId: () => G.pid,
+        me: () => G.me, meId: () => viewPid(),
         players: () => [...G.players.values()].map((p) => {
           const em = G.emotes?.get(p.id);
           return { ...p, dance: (em && em.until > performance.now() && ['💃', '🎉', '🤘', '🙌'].includes(em.e)) || nearMusic(p.rx, p.ry) };
@@ -2510,7 +2719,7 @@ async function start3D() {
         stageOpen: () => mySolved().has('finale') || !!G.finale,
         camMode: () => CAM.mode, yaw: () => CAM.yaw, pitch: () => CAM.pitch,
         villageOpen: () => villageOpen(), villageHidden: (x, y, t) => villageHidden(x, y, t), villageAnimating: () => VREV.start !== null,
-        night: () => NIGHT.stage, sleepWhere: () => NIGHT.where, mySleep: () => NIGHT.stage === 'asleep',
+        night: () => NIGHT.stage, sleepWhere: () => NIGHT.where, mySleep: () => NIGHT.stage === 'asleep' || (G.spectator && !!G.players.get(SPEC.follow)?.sleep),
         dusk: () => duskLevel(),
         concert: () => !!G.finale && !nightStarted(),
         finale: () => (POV.active && POV.fp ? POV : null), // førsteperson-finalen: tæppe, lys og tekst på skærmen
@@ -2580,7 +2789,7 @@ function render3D(t, dt) {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   for (const p of G.players.values()) {
-    if (p.id === G.pid || !p.online || p.sleep || !G.me) continue;
+    if (p.id === viewPid() || !p.online || p.sleep || !G.me) continue;
     const c = G3D.project(p.rx, p.ry, 0.8);
     if (c && c.x > 0 && c.x < w && c.y > 60 && c.y < h) continue;
     const ang = c ? Math.atan2(c.y - h / 2, c.x - w / 2) : screenAngle(p.rx - G.me.x, p.ry - G.me.y);
@@ -3518,7 +3727,7 @@ function spatialAudio() {
   }
 }
 try { if (new URLSearchParams(location.search).get('debug') === 'lyd') window.__lydDebug = {}; } catch {}
-try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); }, solid: (x, y) => solidTile(x, y), g3d: () => G3D, cam: (m, yaw) => { if (m) setCamMode(m, true); if (yaw !== undefined) CAM.yaw = yaw; return { ...CAM }; }, overview: () => { G.explored.fill(1); view.overview = true; }, nightMusic: () => (MUSIC.night ? { playing: !MUSIC.night.paused, src: MUSIC.night.src.split('/').pop() } : null) }; } catch {}
+try { if (new URLSearchParams(location.search).get('debug')) window.__festDebug = { pos: () => (G.me ? { x: G.me.x, y: G.me.y } : null), emotes: () => [...G.emotes.entries()].map(([k, v]) => [k, v.e]), npcs: () => (G.npcs || []).length, dusk: () => duskLevel(), openPost: (k) => openPost(k), night: () => ({ ...NIGHT, pitch: pitchSpot() }), setPos: (x, y) => { G.me.x = x; G.me.y = y; revealAround(x, y); }, solid: (x, y) => solidTile(x, y), g3d: () => G3D, cam: (m, yaw) => { if (m) setCamMode(m, true); if (yaw !== undefined) CAM.yaw = yaw; return { ...CAM }; }, overview: () => { G.explored.fill(1); view.overview = true; }, spec: () => ({ on: !!G.spectator, follow: SPEC.follow, watch: SPEC.watch, watchAt: SPEC.watchAt, now: Date.now(), players: G.players.size, meX: G.me?.x, meY: G.me?.y }), nightMusic: () => (MUSIC.night ? { playing: !MUSIC.night.paused, src: MUSIC.night.src.split('/').pop() } : null) }; } catch {}
 
 // kaldes ved første tryk/tast (browsere kræver det, før lyd må spille)
 // Mobil-browsere (især iPhone/Safari) tillader kun lyd, der startes fra et tryk. Derfor:

@@ -72,9 +72,18 @@ const ENGINE = (() => {
   }
 
   // ---------- spillere ----------
-  function peersPresence() {
+  // alle andre i rummet (også admins, der ser med)
+  function peersAll() {
     if (!room) return [];
     return room.peers().filter((p) => !p.isMe && p.presence && p.presence.p).map((p) => p.presence);
+  }
+  // kun spillerne (tilskuere tæller ikke med på holdet)
+  function peersPresence() { return peersAll().filter((pr) => !pr.p.spec); }
+  // tilskuere som "afsendere" af chat og forslag
+  function spectatorSenders() {
+    const list = peersAll().filter((pr) => pr.p.spec);
+    if (me?.spec) list.unshift(myPresence());
+    return list.map((pr) => ({ id: String(pr.p.id), name: String(pr.p.n || 'Admin').slice(0, 16), avatar: '👁️', color: '#6b7280', _pr: pr }));
   }
   function toPlayer(pr, online = true) {
     const p = pr.p;
@@ -90,6 +99,7 @@ const ENGINE = (() => {
     };
   }
   function myPresence() {
+    if (me.spec) return { p: { id: me.pid, spec: 1, adm: 1, n: me.name, a: '👁️' }, g: me.sugg.slice(-8), ch: me.chat.slice(-6), f: me.finale ? 1 : 0, F: me.forceFinale ? 1 : 0 };
     return {
       p: { id: me.pid, adm: me.admin ? 1 : 0, n: me.name, a: me.avatar, c: me.color, r: me.route, x: +me.x.toFixed(2), y: +me.y.toFixed(2), d: me.dir, m: me.moving, s: me.solved, z: me.sleep || undefined, q: Object.fromEntries(Object.entries(me.assigned).map(([k, v]) => [k, v.qi])) },
       h: me.helps.slice(-4).map((h) => ({ r: h.rid, post: h.post, qi: h.qi, done: h.done, ans: h.ans || '', at: h.at })),
@@ -98,6 +108,7 @@ const ENGINE = (() => {
       f: me.finale ? 1 : 0,
       em: me.em || null, // seneste emoji-reaktion { e, t }
       F: me.forceFinale ? 1 : 0, // admin har startet finalen for alle
+      k: me.cur && !me.solved.includes(me.cur.p) && me.assigned[me.cur.p] ? { p: me.cur.p, w: me.assigned[me.cur.p].wrong, h: me.assigned[me.cur.p].hintsUsed, at: me.cur.at } : undefined, // til admin, der ser med
     };
   }
   let pushT = 0, pushQueued = false;
@@ -114,7 +125,7 @@ const ENGINE = (() => {
 
   function allPlayers() {
     const list = [];
-    if (me) list.push(toPlayer(myPresence()));
+    if (me && !me.spec) list.push(toPlayer(myPresence()));
     const seen = new Set([me?.pid]);
     for (const pr of peersPresence()) {
       if (seen.has(String(pr.p.id))) continue; // samme spiller i to faner
@@ -208,16 +219,22 @@ const ENGINE = (() => {
 
   function snapshot() {
     const players = allPlayers();
-    const { helps, chat, sugg } = collect(players);
+    const { helps, chat, sugg } = collect([...players, ...spectatorSenders()]);
     const finale = !!me?.finale;
     return { players, helps, chat, sugg, poster: posterView(players, finale) };
   }
 
+  const seenSpec = new Set();
   function onChange() {
     if (!me || listeners.size === 0) return;
     const s = snapshot();
     const pub = s.players.map(({ _pr, ...p }) => p);
     dispatch('players', { players: pub });
+    for (const pr of peersAll()) { // en admin begynder at se med
+      if (!pr.p.spec || seenSpec.has(String(pr.p.id))) continue;
+      seenSpec.add(String(pr.p.id));
+      if (prev && !me.spec) dispatch('toast', { text: `👁️ ${String(pr.p.n || 'Admin').slice(0, 16)} (admin) ser med` });
+    }
     if (prev) {
       const prevIds = new Set(prev.players.map((p) => p.id));
       for (const p of s.players) {
@@ -244,14 +261,29 @@ const ENGINE = (() => {
       }
     }
     prev = s;
+    if (me.spec) dispatch('watch', watchView(s.players));
     checkFinale(s.players);
+  }
+
+  // Til admin, der ser med: hvilket spørgsmål hver spiller er i gang med (inkl. svaret)
+  function watchView(players) {
+    const out = {};
+    for (const pl of players) {
+      const k = pl._pr.k, qi = k && pl._pr.p.q?.[k.p];
+      const q = k && POSTS[k.p] && QS[k.p]?.[qi];
+      out[pl.id] = { cur: q && !pl.solved.includes(k.p) ? {
+        post: k.p, postName: POSTS[k.p].name, emoji: POSTS[k.p].emoji, q: q.q, answer: ansText(q, q.type === 'choice' ? q.answer : q.answers?.[0]),
+        wrong: +k.w || 0, hints: +k.h || 0, hintsTotal: q.hints?.length || 0, age: Math.max(0, Date.now() - (+k.at || Date.now())),
+      } : null };
+    }
+    return out;
   }
 
   function checkFinale(players) {
     if (me.finale) return;
     // finalen starter, når alle i rummet står ved scenen (eller en anden allerede har startet den)
-    const anyFinale = peersPresence().some((pr) => pr.f === 1) && players.find((p) => p.id === me.pid)?.atStage;
-    const forced = me.forceFinale || peersPresence().some((pr) => pr.F === 1);
+    const anyFinale = peersPresence().some((pr) => pr.f === 1) && (me.spec || players.find((p) => p.id === me.pid)?.atStage);
+    const forced = me.forceFinale || peersAll().some((pr) => pr.F === 1);
     if ((players.length && players.every((p) => p.atStage)) || anyFinale || forced) {
       me.finale = true; push();
       const s = snapshot();
@@ -315,6 +347,18 @@ const ENGINE = (() => {
       return { id: c, players: others.length, maxPlayers: MAX_PLAYERS, avatars: AVATARS, colors: COLORS, taken: others.map((pr) => ({ name: String(pr.p.n), avatar: String(pr.p.a) })) };
     }
 
+    if (action === 'join' && body.spectate) { // admin ser med uden at spille
+      const stored = ls.get('fa:' + c);
+      if (stored?.spec && stored.pid === body.pid && stored.token === body.token) { me = stored; push(); return { pid: me.pid, token: me.token, spectator: true, rejoined: true }; }
+      const key = String(FEST.adminKey || '').trim();
+      if (key.length < 6 || String(body.key || '') !== key) err('Forkert admin-nøgle');
+      me = {
+        pid: rid8(), token: rid8(), name: String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 16) || 'Admin', avatar: '👁️', color: '#6b7280',
+        spec: true, admin: true, x: 0, y: 0, solved: [], assigned: {}, helps: [], sugg: [], chat: [], finale: false,
+      };
+      push();
+      return { pid: me.pid, token: me.token, spectator: true };
+    }
     if (action === 'join') {
       const stored = ls.get('fa:' + c);
       if (stored && stored.pid === body.pid && stored.token === body.token) {
@@ -342,6 +386,7 @@ const ENGINE = (() => {
 
     if (!me) { const st = ls.get('fa:' + c); if (st && st.pid === body?.pid) me = st; }
     if (!me || me.pid !== body?.pid) err('Ukendt spiller – deltag igen.');
+    if (me.spec && !['chat', 'suggest', 'adminFinale', 'admin'].includes(action)) err('Du ser med som admin og kan ikke spille med');
 
     const post = String(body.post || '');
     switch (action) {
@@ -360,11 +405,12 @@ const ENGINE = (() => {
           } else if (stamps() < STAMPS_REQUIRED) return { locked: true, post, need: STAMPS_REQUIRED - stamps(), stamps: stamps() };
         }
         const a = assign(post);
+        me.cur = { p: post, at: Date.now() }; push();
         return qOut(post, QS[post][a.qi], a);
       }
       case 'hint': {
         const a = me.assigned[post]; if (!a) err('Intet spørgsmål');
-        const q = QS[post][a.qi]; a.hintsUsed = Math.min((q.hints || []).length, a.hintsUsed + 1); save();
+        const q = QS[post][a.qi]; a.hintsUsed = Math.min((q.hints || []).length, a.hintsUsed + 1); push();
         return qOut(post, q, a);
       }
       case 'answer': {
@@ -374,7 +420,7 @@ const ENGINE = (() => {
         const q = QS[post][a.qi];
         const ok = q.type === 'choice' ? Number(body.answer) === q.answer : (q.answers || []).some((x) => norm(x) === norm(body.answer));
         if (ok) { markSolved(post, ansText(q, body.answer)); return { correct: true, stamps: stamps() }; }
-        a.wrong++; save();
+        a.wrong++; push();
         return { correct: false, ...qOut(post, q, a) };
       }
       case 'admin': {
@@ -471,7 +517,7 @@ const ENGINE = (() => {
         const s = snapshot();
         prev = s;
         this._emit('init', {
-          me: me.pid, config: { maxPlayers: MAX_PLAYERS, stampsRequired: STAMPS_REQUIRED, ...publicMedia() },
+          me: me.pid, spectator: !!me.spec, watch: me.spec ? watchView(s.players) : undefined, config: { maxPlayers: MAX_PLAYERS, stampsRequired: STAMPS_REQUIRED, ...publicMedia() },
           players: s.players.map(({ _pr, ...p }) => p), poster: s.poster, chat: s.chat,
           help: [...s.helps.values()].filter((h) => !h.done),
           finale: me.finale ? { poster: s.poster, teaser: FEST.headlinerTeaser, message: FEST.finaleMessage, players: [] } : null,

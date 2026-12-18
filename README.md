@@ -402,6 +402,30 @@ Som admin får man:
   - *Direkte til scenen*: springer bomme, stempler og Scenevagten over og stiller en foran scenen.
   - *Start finalen for alle nu*: starter finalen for hele holdet uden at vente. Kræver to tryk.
 
+### Se med som admin (uden at spille)
+
+Med admin-nøglen i adressen kan man også joine et spil som tilskuer. Man tæller ikke med på holdet: man er ikke
+med i holdreglen om stande, i plakatens fremskridt eller i "alle står foran scenen", og man fylder ikke en af de
+6 pladser.
+
+- **Sådan:** Åbn `…/?admin=NØGLE`, skriv spillets kode og tryk **👁️ Se med som admin**. Eller åbn holdets delte
+  link med nøglen (`…/?admin=NØGLE#K7QM2X` på Pages) og tryk **👁️ Se med som admin – uden at spille med** på
+  karaktervalget. Genindlæser man, fortsætter man som tilskuer.
+- **🗺️ Overblik:** hele banen på én skærm, med alle spillere som tydelige mærker med navn (😴 når de sover,
+  🆘 når de beder om hjælp). Ved siden af står holdlisten med, hvor hver spiller er, og hvilken post de er i gang med.
+- **Følg en spiller:** tryk på navnet nederst, på figuren på kortet eller i holdlisten (på computer også ←/→,
+  og O for overblik). Kameraet følger spilleren, og øverst står spillerens næste mål. Kortet viser
+  - hvor spilleren er
+  - hvilke bomme, stande og Scenevagten spilleren har klaret
+  - **spørgsmålet, spilleren står ved lige nu, med svaret**, antal forkerte svar og brugte hints, så man kan hjælpe
+    via 💬 eller 🆘
+- **I 3D:** Mens man følger en spiller, starter 👀-knappen 3D. Kameraet drejer med den vej, spilleren går, og man
+  kan selv kigge rundt ved at trække. Overblikket er altid 2D.
+- **Chat, hjælp og finalen:** Man kan skrive i chatten, foreslå svar, når nogen beder om hjælp, og starte finalen
+  for alle fra 🛠️. Selve finaleshowet og natten spilles ikke på tilskuerens skærm. Man får besked, når finalen
+  starter, og kan se plakaten under 🎤.
+- Holdet får en besked om, at admin ser med. Der kan højst være 4 tilskuere pr. spil (Node).
+
 Holdet kan se 🛠️ ved admins navn. I Node-versionen tjekkes nøglen på serveren, og forkerte forsøg begrænses.
 I Pages-versionen står nøglen i `config/festival.json`, som alle kan hente, så brug en nøgle, I ikke bruger
 andre steder. Artifact-versionen har ingen adresselinje og derfor ingen admin-rolle.

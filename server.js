@@ -114,6 +114,7 @@ function createSession() {
     clients: new Set(), // { res, pid }
     chat: [],
     help: new Map(), // rid -> request
+    spectators: new Map(), // admin der ser med (tæller ikke med på holdet)
     finale: null,
     dirty: false,
     revealOrder: null,
@@ -237,6 +238,33 @@ function broadcastPlayers(s) {
   broadcast(s, 'players', { players: [...s.players.values()].map(publicPlayer) });
 }
 
+// ---------- Tilskuer (admin ser med) ----------
+// Kun til tilskuere: hvor hver spiller er i gang, og med hvilket spørgsmål (inkl. svaret, så admin kan hjælpe)
+function watchView(s) {
+  const out = {};
+  for (const p of s.players.values()) {
+    let cur = null;
+    if (p.cur && !p.solved.has(p.cur.post) && p.assigned[p.cur.post]) {
+      const a = p.assigned[p.cur.post];
+      const q = QUESTIONS[p.cur.post]?.[a.qi];
+      if (q) cur = {
+        post: p.cur.post, postName: POSTS[p.cur.post].name, emoji: POSTS[p.cur.post].emoji, q: q.q,
+        answer: answerText(q, q.type === 'choice' ? q.answer : q.answers?.[0]),
+        wrong: a.wrong, hints: a.hintsUsed, hintsTotal: q.hints?.length || 0, age: now() - p.cur.at,
+      };
+    }
+    out[p.id] = { cur };
+  }
+  return out;
+}
+function broadcastWatch(s) {
+  if (!s.spectators.size) return;
+  const w = watchView(s);
+  for (const c of s.clients) if (c.spec) send(c.res, 'watch', w);
+}
+const SPECTATOR_ACTIONS = new Set(['chat', 'suggest', 'adminFinale', 'admin']);
+const specTries = new Map(); // ip -> { n, t }
+
 function checkFinale(s, force = false) {
   if (s.finale) return;
   const online = [...s.players.values()].filter(isOnline);
@@ -302,6 +330,7 @@ function markSolved(s, p, postId, answerShown) {
   const post = POSTS[postId];
   broadcast(s, 'solved', { pid: p.id, name: p.name, avatar: p.avatar, post: postId, postName: post.name });
   broadcast(s, 'poster', posterView(s));
+  broadcastWatch(s);
   for (const h of s.help.values()) {
     if (h.pid === p.id && h.post === postId && !h.done) {
       h.done = true;
@@ -404,7 +433,8 @@ function serveStatic(req, res, urlPath) {
 }
 
 function authPlayer(s, body) {
-  const p = s.players.get(String(body.pid || ''));
+  const id = String(body.pid || '');
+  const p = s.players.get(id) || s.spectators.get(id);
   if (!p || p.token !== body.token) return null;
   p.lastSeen = now();
   s.lastActive = now();
@@ -494,11 +524,13 @@ const server = http.createServer(async (req, res) => {
         'X-Accel-Buffering': 'no',
       });
       res.write('retry: 2000\n\n');
-      const client = { res, pid: p.id };
+      const client = { res, pid: p.id, spec: !!p.spectator };
       s.clients.add(client);
       p.conns++;
       send(res, 'init', {
         me: p.id,
+        spectator: !!p.spectator,
+        watch: p.spectator ? watchView(s) : undefined,
         config: { maxPlayers: MAX_PLAYERS, stampsRequired: STAMPS_REQUIRED, ...publicMedia() },
         players: [...s.players.values()].map(publicPlayer),
         poster: posterView(s),
@@ -523,6 +555,29 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method !== 'POST') return json(res, 405, { error: 'Metode ikke tilladt' });
     const body = await readBody(req);
+
+    // POST /api/s/:id/join {spectate:true, key} -> se med som admin (tæller ikke med på holdet)
+    if (action === 'join' && body.spectate) {
+      const old = s.spectators.get(String(body.pid || ''));
+      if (old && old.token === body.token) return json(res, 200, { pid: old.id, token: old.token, spectator: true, rejoined: true });
+      const ip = req.socket.remoteAddress || '';
+      const tr = specTries.get(ip) || { n: 0, t: now() };
+      if (now() - tr.t > 60_000) { tr.n = 0; tr.t = now(); }
+      tr.n++; specTries.set(ip, tr);
+      const key = adminKey();
+      if (!key || tr.n > 10 || String(body.key || '') !== key) return json(res, 403, { error: 'Forkert admin-nøgle' });
+      if (s.spectators.size >= 4) return json(res, 403, { error: 'Der er allerede 4, der ser med' });
+      const sp = {
+        id: newId(), token: newId() + newId(),
+        name: String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 16) || 'Admin',
+        avatar: '👁️', color: '#6b7280', spectator: true, admin: true, conns: 0, lastSeen: now(),
+      };
+      s.spectators.set(sp.id, sp);
+      s.lastActive = now();
+      console.log(`👁️  ${sp.name} ser med i spil ${s.id}`);
+      broadcast(s, 'toast', { text: `👁️ ${sp.name} (admin) ser med` });
+      return json(res, 200, { pid: sp.id, token: sp.token, spectator: true });
+    }
 
     // POST /api/s/:id/join
     if (action === 'join') {
@@ -577,6 +632,7 @@ const server = http.createServer(async (req, res) => {
 
     const p = authPlayer(s, body);
     if (!p) return json(res, 401, { error: 'Ukendt spiller – deltag igen.' });
+    if (p.spectator && !SPECTATOR_ACTIONS.has(action)) return json(res, 403, { error: 'Du ser med som admin og kan ikke spille med' });
 
     switch (action) {
       case 'move': {
@@ -605,6 +661,8 @@ const server = http.createServer(async (req, res) => {
         }
         const a = assignQuestion(s, p, postId);
         const q = QUESTIONS[postId][a.qi] || QUESTIONS[postId][(a.qi = 0)];
+        p.cur = { post: postId, at: now() };
+        broadcastWatch(s);
         return json(res, 200, { post: postId, question: publicQuestion(q, a), canAskTeam: canAskTeam(q, a), canSkip: canSkip(q, a) });
       }
 
@@ -614,6 +672,7 @@ const server = http.createServer(async (req, res) => {
         if (!a) return json(res, 400, { error: 'Intet spørgsmål' });
         const q = QUESTIONS[postId][a.qi] || QUESTIONS[postId][(a.qi = 0)];
         a.hintsUsed = Math.min((q.hints || []).length, a.hintsUsed + 1);
+        broadcastWatch(s);
         return json(res, 200, { question: publicQuestion(q, a), canAskTeam: canAskTeam(q, a), canSkip: canSkip(q, a) });
       }
 
@@ -630,10 +689,12 @@ const server = http.createServer(async (req, res) => {
           return json(res, 200, { correct: true, stamps: stampsOf(p) });
         }
         a.wrong++;
+        broadcastWatch(s);
         return json(res, 200, { correct: false, question: publicQuestion(q, a), canAskTeam: canAskTeam(q, a), canSkip: canSkip(q, a) });
       }
 
       case 'admin': {
+        if (p.spectator) return json(res, 200, { admin: true });
         const key = adminKey();
         p.adminTries = (p.adminTries || 0) + 1;
         if (!key || p.adminTries > 10 || String(body.key || '') !== key) return json(res, 403, { error: 'Forkert admin-nøgle' });

@@ -533,3 +533,49 @@ body.pov-fp #minimap, body.pov-fp #joystick, body.pov-fp #actionBtn, body.pov-fp
 .pov.film .pov-screen, .pov.film .pov-lineup { visibility: hidden; }
 .pov.film::after { content: ''; position: absolute; inset: 0; background: rgba(5, 2, 15, 0.6); pointer-events: none; z-index: 5; } /* mørkt bag filmen */
 .pov.film .pov-stage { transform: none; left: 0; right: 0; margin: 0 auto; } /* ellers regnes filmens placering fra scenen i stedet for skærmen */
+
+/* ---------- Admin ser med (tilskuer) ---------- */
+.spectate-btn { width: 100%; margin-top: 10px; background: #e7ecf3; }
+body.spectating #emoteBtn, body.spectating #joystick, body.spectating #actionBtn, body.spectating #emoteBar,
+body.spectating #admPlaza, body.spectating #admStage, body.spectating #admNight, body.spectating #controlsHint, body.spectating #minimap { display: none !important; }
+body.spectating.spec-overview #camBtn { display: none; }
+body.spectating #stampBar { bottom: calc(env(safe-area-inset-bottom) + 62px); }
+.spec-bar {
+  position: absolute; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 8px); display: flex; gap: 6px;
+  padding: 0 10px; overflow-x: auto; scrollbar-width: none; justify-content: safe center;
+}
+.spec-bar::-webkit-scrollbar { display: none; }
+.spec-bar button {
+  font: inherit; font-weight: 700; border: 3px solid transparent; border-radius: 999px; padding: 6px 12px 6px 6px; cursor: pointer;
+  background: rgba(255,250,240,0.94); color: var(--ink); box-shadow: 0 3px 10px rgba(0,0,0,0.3); white-space: nowrap;
+  display: flex; align-items: center; gap: 6px; flex: none;
+}
+.spec-bar button:first-child { padding-left: 12px; }
+.spec-bar button.sel { border-color: var(--accent); background: #fff; }
+.spec-bar button.off { opacity: 0.55; }
+.spec-av {
+  width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--c, #888); display: inline-flex; align-items: center;
+  justify-content: center; overflow: hidden; background: #fff; font-size: 17px; flex: none;
+}
+.spec-av img { width: 100%; height: 100%; object-fit: cover; }
+.spec-info {
+  position: absolute; right: 10px; bottom: calc(env(safe-area-inset-bottom) + 112px); width: min(calc(100vw - 20px), 360px);
+  max-height: 42vh; overflow-y: auto; background: rgba(27,16,55,0.9); color: #fff; border-radius: 16px; padding: 10px 12px;
+  box-shadow: var(--shadow); font-size: 14px; line-height: 1.35;
+}
+.spec-info.min { width: auto; padding: 6px 12px; }
+.spec-info .si-head { display: flex; align-items: center; gap: 8px; font-weight: 800; }
+.spec-info .si-head .spec-av { width: 34px; height: 34px; }
+.spec-info .si-toggle { margin-left: auto; background: none; border: 0; color: #fff; font-size: 16px; cursor: pointer; padding: 2px 4px; }
+.spec-info .si-row { margin-top: 6px; }
+.spec-info .si-q { margin-top: 8px; background: rgba(255,255,255,0.1); border-radius: 10px; padding: 8px 10px; }
+.spec-info .si-q i { color: #ffd98a; font-style: normal; }
+.spec-info .si-ans { color: #9ef0bf; font-weight: 700; }
+.spec-info .si-help { color: #ffb3b3; font-weight: 700; }
+.spec-info .si-mute { opacity: 0.7; font-size: 12.5px; }
+.spec-info .si-p { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid rgba(255,255,255,0.12); cursor: pointer; }
+.spec-info .si-p:first-of-type { border-top: 0; }
+.spec-info .si-p .spec-av { width: 30px; height: 30px; }
+.spec-info .si-p div { min-width: 0; }
+.spec-info .si-p small { display: block; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.member .follow { margin-left: 6px; }
